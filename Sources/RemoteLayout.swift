@@ -29,10 +29,30 @@ enum RemoteLayout {
     static let rowHeight: CGFloat = 42
 
     // Action Button close-up focus mode geometry
-    static let focusZoomScale: CGFloat = 2.05
-    static let focusSpotlightCenter = CGPoint(x: 152, y: 196)
+    static let focusZoomScale: CGFloat = 2.02
+    static let focusSpotlightCenter = CGPoint(x: 150, y: 196)
     static let focusEditorWidth: CGFloat = 276
-    static let focusRemoteMaxRightX: CGFloat = 324
+    static let focusRemoteMaxRightX: CGFloat = 314
+
+    /// 针对每颗按键的 iOS Action Button 风格微倾斜 3D 视角（单位：度）
+    static func focusTilt(for key: RemoteKey?) -> (pitch: Double, yaw: Double, roll: Double) {
+        guard let key else { return (0, 0, 0) }
+        switch key {
+        case .power:      return (10, 20, -3.5)
+        case .voice:      return (10, -20, 3.5)
+        case .up:         return (16, 11, -2.0)
+        case .down:       return (-14, -11, 2.0)
+        case .left:       return (5, 21, -2.0)
+        case .right:      return (5, -21, 2.0)
+        case .ok:         return (10, 15, -2.0)
+        case .back:       return (-6, 20, -2.5)
+        case .home:       return (-8, 20, -2.5)
+        case .menu:       return (-11, 20, -3.0)
+        case .volumeUp:   return (-5, -23, 3.0)
+        case .volumeDown: return (-8, -23, 3.0)
+        case .tv:         return (-11, -20, 3.0)
+        }
+    }
 
     // Concentric Liquid Glass radii
     static let windowCornerRadius: CGFloat = 22

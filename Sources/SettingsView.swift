@@ -115,7 +115,12 @@ struct SettingsView: View {
                     .opacity(isFocused ? 0 : 1)
                     .allowsHitTesting(!isFocused)
 
-                // Sculpted RC003 remote — smoothly zooms into the selected key like iOS Action Button
+                // Sculpted vector RC003 remote — smoothly zooms & tilts in 3D around the focused button like iOS Action Button
+                let tilt = reduceMotion ? (pitch: 0.0, yaw: 0.0, roll: 0.0) : RemoteLayout.focusTilt(for: ui.editingKey)
+                let focusAnchor = UnitPoint(
+                    x: RemoteLayout.focusSpotlightCenter.x / RemoteLayout.panelWidth,
+                    y: RemoteLayout.focusSpotlightCenter.y / RemoteLayout.stageHeight
+                )
                 RemoteVisualView(
                     pressedKeys: model.pressedKeys,
                     editingKey: ui.editingKey,
@@ -127,6 +132,9 @@ struct SettingsView: View {
                 .scaleEffect(isFocused ? RemoteLayout.focusZoomScale : 1.0)
                 .position(RemoteLayout.remoteCenter(for: ui.editingKey))
                 .frame(width: RemoteLayout.panelWidth, height: RemoteLayout.stageHeight)
+                .rotation3DEffect(.degrees(tilt.yaw), axis: (x: 0, y: 1, z: 0), anchor: focusAnchor, perspective: 0.48)
+                .rotation3DEffect(.degrees(tilt.pitch), axis: (x: 1, y: 0, z: 0), anchor: focusAnchor, perspective: 0.48)
+                .rotationEffect(.degrees(tilt.roll), anchor: focusAnchor)
                 .mask(
                     LinearGradient(
                         stops: isFocused

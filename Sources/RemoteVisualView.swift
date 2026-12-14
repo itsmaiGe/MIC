@@ -47,14 +47,32 @@ struct RemoteVisualView: View {
         return 0
     }
 
+    private var focusSideOffset: CGSize {
+        guard !reduceMotion, let key = editingKey else { return .zero }
+        let tilt = RemoteLayout.focusTilt(for: key)
+        let yawRad = tilt.yaw * .pi / 180.0
+        let pitchRad = tilt.pitch * .pi / 180.0
+        // Reveals sleek matte/metallic side thickness opposite the tilt direction
+        return CGSize(
+            width: -sin(yawRad) * 16.0,
+            height: sin(pitchRad) * 12.0
+        )
+    }
+
     var body: some View {
+        let sideOffset = focusSideOffset
         ZStack(alignment: .topLeading) {
+            // Subtle extruded side-edge silhouette (only reveals when tilted in Focus Mode)
+            if abs(sideOffset.width) > 0.2 || abs(sideOffset.height) > 0.2 {
+                sideThicknessExtrusion(offset: sideOffset)
+            }
+
             remoteChassis
                 .shadow(
-                    color: Color.black.opacity(colorScheme == .dark ? 0.38 : 0.18),
-                    radius: 12,
-                    x: 0,
-                    y: 6
+                    color: Color.black.opacity(colorScheme == .dark ? 0.42 : 0.20),
+                    radius: editingKey != nil ? 16 : 12,
+                    x: sideOffset.width * 0.6,
+                    y: editingKey != nil ? 10 : 6
                 )
 
             roundButton(.power, center: RemoteLayout.remoteButtonCenter(for: .power))
@@ -79,6 +97,48 @@ struct RemoteVisualView: View {
         .frame(width: RemoteLayout.remoteWidth, height: RemoteLayout.remoteHeight, alignment: .topLeading)
         .opacity(isDimmed ? 0.72 : 1.0)
         .animation(.easeOut(duration: 0.18), value: isDimmed)
+    }
+
+    // MARK: - Side Thickness Extrusion (Action Button Side-Profile Depth)
+
+    private func sideThicknessExtrusion(offset: CGSize) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
+        let isLeftSideExposed = offset.width < 0
+        return ZStack {
+            // Smooth multi-step depth extrusion (zero stair-step at 2x zoom)
+            ForEach([1.0, 0.72, 0.44, 0.20], id: \.self) { t in
+                shape
+                    .fill(
+                        LinearGradient(
+                            colors: [
+                                Color(white: 0.34),
+                                Color(white: 0.22),
+                                Color(white: 0.14),
+                                Color(white: 0.24),
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+                    .overlay(
+                        shape.strokeBorder(
+                            LinearGradient(
+                                colors: [
+                                    Color.white.opacity(t > 0.9 ? 0.36 : 0.12),
+                                    Color.white.opacity(0.08),
+                                    Color.black.opacity(0.45),
+                                ],
+                                startPoint: isLeftSideExposed ? .leading : .trailing,
+                                endPoint: isLeftSideExposed ? .trailing : .leading
+                            ),
+                            lineWidth: t > 0.9 ? 1.0 : 0.5
+                        )
+                    )
+                    .frame(width: RemoteLayout.remoteWidth, height: RemoteLayout.remoteHeight)
+                    .offset(x: offset.width * t, y: offset.height * t)
+            }
+        }
+        .allowsHitTesting(false)
     }
 
     // MARK: - Chassis
