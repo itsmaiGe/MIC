@@ -373,33 +373,14 @@ enum KeyAction: Codable, Equatable, Hashable {
 struct KeyBinding: Codable, Equatable {
     var single: KeyAction
     var double: KeyAction
-    var repeatOnHold: Bool
 
     var isFn: Bool {
         single == .fn
-    }
-
-    var canRepeat: Bool {
-        !isFn && single != .none
-    }
-
-    var secondarySummary: String? {
-        guard !isFn else { return nil }
-        var parts: [String] = []
-        if double != .none {
-            parts.append("双击 \(double.displayTitle(isDoubleSlot: true))")
-        }
-        if repeatOnHold && single != .none {
-            parts.append("连发")
-        }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 }
 
 struct TimingConfig: Codable, Equatable {
     var doubleClickMs: Int = 250
-    var repeatDelayMs: Int = 400
-    var repeatIntervalMs: Int = 80
 }
 
 struct AppConfig: Codable, Equatable {
@@ -417,14 +398,8 @@ struct AppConfig: Codable, Equatable {
         var normalized = binding
         if normalized.single == .fn {
             normalized.double = .none
-            normalized.repeatOnHold = false
-        } else {
-            if normalized.double == .fn {
-                normalized.double = .none
-            }
-            if normalized.single == .none {
-                normalized.repeatOnHold = false
-            }
+        } else if normalized.double == .fn {
+            normalized.double = .none
         }
         bindings[key.rawValue] = normalized
     }
@@ -432,35 +407,34 @@ struct AppConfig: Codable, Equatable {
     static func defaultBinding(for key: RemoteKey) -> KeyBinding {
         switch key {
         case .power:
-            return KeyBinding(single: .shortcut(ShortcutSpec(keyCode: 53)), double: .none, repeatOnHold: false)
+            return KeyBinding(single: .shortcut(ShortcutSpec(keyCode: 53)), double: .none)
         case .voice:
-            return KeyBinding(single: .fn, double: .none, repeatOnHold: false)
+            return KeyBinding(single: .fn, double: .none)
         case .up:
             return KeyBinding(
                 single: .shortcut(ShortcutSpec(keyCode: 126)),
-                double: .shortcut(ShortcutSpec(keyCode: 0, modifiers: [.command])),
-                repeatOnHold: false
+                double: .shortcut(ShortcutSpec(keyCode: 0, modifiers: [.command]))
             )
         case .down:
-            return KeyBinding(single: .shortcut(ShortcutSpec(keyCode: 125)), double: .none, repeatOnHold: true)
+            return KeyBinding(single: .shortcut(ShortcutSpec(keyCode: 125)), double: .none)
         case .left:
-            return KeyBinding(single: .shortcut(ShortcutSpec(keyCode: 123)), double: .media(.previous), repeatOnHold: false)
+            return KeyBinding(single: .shortcut(ShortcutSpec(keyCode: 123)), double: .media(.previous))
         case .right:
-            return KeyBinding(single: .shortcut(ShortcutSpec(keyCode: 124)), double: .none, repeatOnHold: true)
+            return KeyBinding(single: .shortcut(ShortcutSpec(keyCode: 124)), double: .none)
         case .ok:
-            return KeyBinding(single: .shortcut(ShortcutSpec(keyCode: 36)), double: .none, repeatOnHold: false)
+            return KeyBinding(single: .shortcut(ShortcutSpec(keyCode: 36)), double: .none)
         case .back:
-            return KeyBinding(single: .shortcut(ShortcutSpec(keyCode: 51)), double: .none, repeatOnHold: true)
+            return KeyBinding(single: .shortcut(ShortcutSpec(keyCode: 51)), double: .none)
         case .home:
-            return KeyBinding(single: .system(.showDesktop), double: .none, repeatOnHold: false)
+            return KeyBinding(single: .system(.showDesktop), double: .none)
         case .menu:
-            return KeyBinding(single: .rightClick(.contextKey), double: .none, repeatOnHold: false)
+            return KeyBinding(single: .rightClick(.contextKey), double: .none)
         case .tv:
-            return KeyBinding(single: .shortcut(ShortcutSpec(keyCode: 13, modifiers: [.command])), double: .none, repeatOnHold: false)
+            return KeyBinding(single: .shortcut(ShortcutSpec(keyCode: 13, modifiers: [.command])), double: .none)
         case .volumeUp:
-            return KeyBinding(single: .shortcut(ShortcutSpec(keyCode: 8, modifiers: [.command])), double: .none, repeatOnHold: false)
+            return KeyBinding(single: .shortcut(ShortcutSpec(keyCode: 8, modifiers: [.command])), double: .none)
         case .volumeDown:
-            return KeyBinding(single: .shortcut(ShortcutSpec(keyCode: 9, modifiers: [.command])), double: .none, repeatOnHold: false)
+            return KeyBinding(single: .shortcut(ShortcutSpec(keyCode: 9, modifiers: [.command])), double: .none)
         }
     }
 
@@ -475,8 +449,6 @@ struct AppConfig: Codable, Equatable {
     func normalized() -> AppConfig {
         var copy = self
         copy.timing.doubleClickMs = max(80, min(1000, copy.timing.doubleClickMs))
-        copy.timing.repeatDelayMs = max(120, min(2000, copy.timing.repeatDelayMs))
-        copy.timing.repeatIntervalMs = max(40, min(1000, copy.timing.repeatIntervalMs))
         for key in RemoteKey.allCases {
             let b = copy.bindings[key.rawValue] ?? AppConfig.defaultBinding(for: key)
             copy.setBinding(b, for: key)

@@ -111,42 +111,7 @@ final class FirstClickNSView: NSView {
     }
 }
 
-// MARK: - Unified Monochrome Liquid Glass Surface & Controls (Zero Mixed Legacy Styles)
-
-struct MonochromeSwitch: View {
-    @Environment(\.colorScheme) private var colorScheme
-    let isOn: Bool
-    let isEnabled: Bool
-    let onToggle: (Bool) -> Void
-
-    var body: some View {
-        let trackFill: Color = isOn
-            ? Color.primary.opacity(colorScheme == .dark ? 0.88 : 0.84)
-            : Color.primary.opacity(0.15)
-        let thumbFill: Color = isOn
-            ? (colorScheme == .dark ? Color.black.opacity(0.92) : Color.white)
-            : Color.white.opacity(colorScheme == .dark ? 0.82 : 0.96)
-
-        ZStack(alignment: isOn ? .trailing : .leading) {
-            Capsule(style: .continuous)
-                .fill(trackFill)
-                .frame(width: 34, height: 19)
-
-            Circle()
-                .fill(thumbFill)
-                .frame(width: 15, height: 15)
-                .shadow(color: Color.black.opacity(0.16), radius: 1.5, y: 0.8)
-                .padding(.horizontal, 2)
-        }
-        .animation(.easeOut(duration: 0.16), value: isOn)
-        .overlay {
-            FirstClickHitButton(cornerRadius: 10, isEnabled: isEnabled, hoverAlpha: 0.0) {
-                onToggle(!isOn)
-            }
-        }
-        .opacity(isEnabled ? 1.0 : 0.38)
-    }
-}
+// MARK: - Unified Monochrome Liquid Glass Floating Menu Surface & Row
 
 struct FloatingMenuCard<Content: View>: View {
     @Environment(\.colorScheme) private var colorScheme
@@ -218,7 +183,7 @@ struct FloatingMenuRow: View {
     }
 }
 
-// MARK: - Key Focus Editor Card (Unified Monochrome Liquid Glass)
+// MARK: - Minimalist Key Focus Editor Card (Pure Single + Double Only)
 
 struct KeyFocusEditorCard: View {
     let key: RemoteKey
@@ -228,7 +193,6 @@ struct KeyFocusEditorCard: View {
         let model = controller.model
         let ui = controller.ui
         let binding = model.config.binding(for: key)
-        let isDefault = (binding == AppConfig.defaultBinding(for: key))
         let isRecordingSingle = (model.recorderTarget == RecorderTarget(key: key, slot: .single))
         let isRecordingDouble = (model.recorderTarget == RecorderTarget(key: key, slot: .double))
         let isRecordingAny = model.isRecordingShortcut
@@ -298,43 +262,6 @@ struct KeyFocusEditorCard: View {
                         }
                     }
                 }
-            }
-
-            // Repeat on hold
-            HStack {
-                Text("长按连发")
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(.primary)
-                Spacer()
-                MonochromeSwitch(
-                    isOn: binding.repeatOnHold,
-                    isEnabled: binding.canRepeat && !isRecordingAny
-                ) { enabled in
-                    controller.updateRepeat(for: key, enabled: enabled)
-                }
-            }
-            .opacity(binding.canRepeat ? 1.0 : 0.42)
-
-            Divider()
-                .opacity(0.15)
-
-            // Footer: reset this key
-            HStack {
-                Spacer()
-                Text("恢复默认")
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(isDefault || isRecordingAny ? Color.secondary.opacity(0.40) : Color.primary.opacity(0.80))
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 3)
-                    .overlay {
-                        FirstClickHitButton(
-                            cornerRadius: 6,
-                            isEnabled: !(isDefault || isRecordingAny),
-                            hoverAlpha: 0.06
-                        ) {
-                            controller.resetKey(key)
-                        }
-                    }
             }
         }
         .padding(16)

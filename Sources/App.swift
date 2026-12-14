@@ -452,21 +452,6 @@ final class AppController: NSObject, NSWindowDelegate {
         applyUpdatedConfig(config)
     }
 
-    func updateRepeat(for key: RemoteKey, enabled: Bool) {
-        var config = model.config
-        var binding = config.binding(for: key)
-        binding.repeatOnHold = enabled
-        config.setBinding(binding, for: key)
-        applyUpdatedConfig(config)
-    }
-
-    func resetKey(_ key: RemoteKey) {
-        cancelShortcutRecording()
-        var config = model.config
-        config.setBinding(AppConfig.defaultBinding(for: key), for: key)
-        applyUpdatedConfig(config)
-    }
-
     func resetToDefaults() {
         cancelShortcutRecording()
         ui.showResetAllConfirmation = false

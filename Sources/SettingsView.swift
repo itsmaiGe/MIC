@@ -103,12 +103,13 @@ struct SettingsView: View {
                     }
             }
 
-            // Left Showcase Stage: Whole unclipped remote (ZERO ugly top/bottom fade masks!)
+            // Left Showcase Stage: True local close-up with organic wide smoothstep depth feathering
             let tilt = reduceMotion ? (pitch: 0.0, yaw: 0.0, roll: 0.0) : RemoteLayout.focusTilt(for: ui.editingKey)
             let targetCenter = RemoteLayout.remoteCenter(for: ui.editingKey)
+            let overflow = RemoteLayout.focusOverflow(for: ui.editingKey)
             let focusAnchor = UnitPoint(
                 x: targetCenter.x / RemoteLayout.overviewWidth,
-                y: targetCenter.y / RemoteLayout.panelHeight
+                y: RemoteLayout.focusSpotlightY / RemoteLayout.panelHeight
             )
 
             RemoteVisualView(
@@ -130,6 +131,7 @@ struct SettingsView: View {
                     anchor: focusAnchor
                 )
             )
+            .mask(smoothFeatherMask(fadeTop: overflow.top, fadeBottom: overflow.bottom))
             .blur(radius: hasModalOverlay ? 7 : 0)
             .opacity(hasModalOverlay ? 0.18 : 1.0)
             .allowsHitTesting(!hasModalOverlay && !hasDropdown)
@@ -416,12 +418,56 @@ struct SettingsView: View {
         case (nil, nil):
             return "未设置"
         case (let s?, nil):
-            return binding.repeatOnHold && binding.canRepeat ? "\(s) · 连发" : s
+            return s
         case (nil, let d?):
             return "双击 \(d)"
         case (let s?, let d?):
             return "\(s) / 双击 \(d)"
         }
+    }
+
+    /// 宽幅 C1 连续余弦/三次平滑渐隐遮罩：只在真正超出窗口边界的一侧柔和融进玻璃景深，绝无生硬横切线
+    private func smoothFeatherMask(fadeTop: Bool, fadeBottom: Bool) -> LinearGradient {
+        guard fadeTop || fadeBottom else {
+            return LinearGradient(colors: [.black, .black], startPoint: .top, endPoint: .bottom)
+        }
+
+        func smoothstep(_ t: Double) -> Double {
+            let x = max(0.0, min(1.0, t))
+            return x * x * (3.0 - 2.0 * x)
+        }
+
+        var stops: [Gradient.Stop] = []
+
+        if fadeTop {
+            // 顶部在红绿灯下方（y=33pt）起，用 112pt 宽幅三次 S 曲线柔和融出，消除马赫带
+            let topStart = 0.072
+            let topEnd = 0.314
+            stops.append(.init(color: .clear, location: 0.0))
+            for i in 0...7 {
+                let t = Double(i) / 7.0
+                let loc = topStart + (topEnd - topStart) * t
+                stops.append(.init(color: .black.opacity(smoothstep(t)), location: loc))
+            }
+        } else {
+            stops.append(.init(color: .black, location: 0.0))
+        }
+
+        if fadeBottom {
+            // 底部用 124pt 宽幅三次 S 曲线柔和融进窗口下缘
+            let botStart = 0.720
+            let botEnd = 0.988
+            for i in 0...7 {
+                let t = Double(i) / 7.0
+                let loc = botStart + (botEnd - botStart) * t
+                stops.append(.init(color: .black.opacity(1.0 - smoothstep(t)), location: loc))
+            }
+            stops.append(.init(color: .clear, location: 1.0))
+        } else {
+            stops.append(.init(color: .black, location: 1.0))
+        }
+
+        return LinearGradient(stops: stops, startPoint: .top, endPoint: .bottom)
     }
 
     private func statusDotColor(model: AppModel) -> Color {

@@ -11,11 +11,11 @@ enum RemoteLayout {
     static let remoteHeight: CGFloat = 368
     static let remoteTopY: CGFloat = 38
 
-    // Gentle whole-remote focus (1.08x = 151x397 -> fits 100% inside 464pt height, ZERO crop, ZERO fade mask)
-    static let focusZoomScale: CGFloat = 1.08
+    // True local close-up zoom (1.66x): full width stays 100% unclipped horizontally
+    static let focusZoomScale: CGFloat = 1.66
     static let focusEditorWidth: CGFloat = 250
     static let focusEditorTrailingMargin: CGFloat = 16
-    static let focusSpotlightY: CGFloat = 240
+    static let focusSpotlightY: CGFloat = 234
 
     // Concentric Liquid Glass radii
     static let windowCornerRadius: CGFloat = 22
@@ -25,11 +25,6 @@ enum RemoteLayout {
     static let remoteOverviewCenter = CGPoint(
         x: overviewWidth / 2,
         y: remoteTopY + remoteHeight / 2
-    )
-
-    static let remoteFocusCenter = CGPoint(
-        x: overviewWidth / 2,
-        y: focusSpotlightY
     )
 
     static var focusEditorCenterX: CGFloat {
@@ -65,28 +60,59 @@ enum RemoteLayout {
         }
     }
 
-    /// 整机优雅微倾 3D 视角（单位：度）：随选中按键自然偏向该键，始终展示完整机身
+    /// 针对每颗按键的局部特写 3D 视角（单位：度）
     static func focusTilt(for key: RemoteKey?) -> (pitch: Double, yaw: Double, roll: Double) {
         guard let key else { return (0, 0, 0) }
         switch key {
-        case .power:      return (9, 16, -2.2)
-        case .voice:      return (9, -16, 2.2)
-        case .up:         return (12, 8, -1.2)
-        case .down:       return (-11, -8, 1.2)
-        case .left:       return (4, 17, -1.6)
-        case .right:      return (4, -17, 1.6)
-        case .ok:         return (7, 11, -1.2)
-        case .back:       return (-5, 16, -1.8)
-        case .home:       return (-7, 16, -1.8)
-        case .menu:       return (-9, 16, -2.0)
-        case .volumeUp:   return (-5, -17, 2.0)
-        case .volumeDown: return (-7, -17, 2.0)
-        case .tv:         return (-9, -16, 2.0)
+        case .power:      return (10, 18, -2.8)
+        case .voice:      return (10, -18, 2.8)
+        case .up:         return (14, 10, -1.6)
+        case .down:       return (-13, -10, 1.6)
+        case .left:       return (5, 18, -1.8)
+        case .right:      return (5, -18, 1.8)
+        case .ok:         return (8, 13, -1.6)
+        case .back:       return (-6, 17, -2.0)
+        case .home:       return (-8, 17, -2.0)
+        case .menu:       return (-10, 17, -2.2)
+        case .volumeUp:   return (-5, -18, 2.2)
+        case .volumeDown: return (-8, -18, 2.2)
+        case .tv:         return (-10, -17, 2.2)
         }
     }
 
+    /// 局部放大特写中心坐标：左右双向严格限位确保整段宽度完整可见，上下温和限位让首尾端自然露圆角
     static func remoteCenter(for editingKey: RemoteKey?) -> CGPoint {
-        editingKey == nil ? remoteOverviewCenter : remoteFocusCenter
+        guard let key = editingKey else {
+            return remoteOverviewCenter
+        }
+        let btn = remoteButtonCenter(for: key)
+        let dx = btn.x - remoteWidth / 2
+        let dy = btn.y - remoteHeight / 2
+
+        let halfW = (remoteWidth / 2) * focusZoomScale   // ~116.2
+        let halfH = (remoteHeight / 2) * focusZoomScale  // ~305.4
+
+        let minCenterX = 20 + halfW                      // ~136.2
+        let maxCenterX = 266 - halfW                     // ~149.8
+        let idealX = 143 - dx * 0.24
+        let centerX = min(max(idealX, minCenterX), maxCenterX)
+
+        let minCenterY = (panelHeight - 44) - halfH      // 下端键（菜单/TV）露出完整圆润底边（y=420）
+        let maxCenterY = 56 + halfH                      // 上端键（电源/语音）露出完整圆润顶边（y=56）
+        let idealY = focusSpotlightY - dy * focusZoomScale
+        let centerY = min(max(idealY, minCenterY), maxCenterY)
+
+        return CGPoint(x: centerX, y: centerY)
+    }
+
+    /// 仅在机身真正超出窗口上下缘的一侧施加柔滑景深渐隐，未超出的一侧保持 100% 实心清透
+    static func focusOverflow(for editingKey: RemoteKey?) -> (top: Bool, bottom: Bool) {
+        guard let key = editingKey else { return (false, false) }
+        let center = remoteCenter(for: key)
+        let halfH = (remoteHeight / 2) * focusZoomScale
+        let topEdge = center.y - halfH
+        let bottomEdge = center.y + halfH
+        return (top: topEdge < 44, bottom: bottomEdge > panelHeight - 40)
     }
 
     /// 方向盘统一极坐标命中测试（在 110×110 局部坐标系中，圆心为 (55, 55)）
