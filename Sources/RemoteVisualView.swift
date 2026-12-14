@@ -18,7 +18,51 @@ private struct AnnularSector: Shape {
     }
 }
 
-// MARK: - Sculpted Anodized Silver Vector RC003 Remote
+// MARK: - Authentic Xiaomi RC003 Voice Button Glyph (Circle + Speech Tail + Inner Ring)
+
+private struct XiaoAiVoiceGlyph: View {
+    let color: Color
+
+    var body: some View {
+        Canvas { ctx, size in
+            let w = size.width
+            let h = size.height
+            let cx = w / 2
+            let cy = h * 0.46
+            let outerR = w * 0.34
+            let innerR = w * 0.14
+
+            var outerPath = Path()
+            outerPath.addArc(
+                center: CGPoint(x: cx, y: cy),
+                radius: outerR,
+                startAngle: .degrees(105),
+                endAngle: .degrees(75),
+                clockwise: false
+            )
+            // Small bottom-center speech notch
+            outerPath.addLine(to: CGPoint(x: cx, y: cy + outerR + h * 0.14))
+            outerPath.closeSubpath()
+
+            ctx.stroke(
+                outerPath,
+                with: .color(color),
+                style: StrokeStyle(lineWidth: 2.1, lineCap: .round, lineJoin: .round)
+            )
+
+            let innerRect = CGRect(x: cx - innerR, y: cy - innerR, width: innerR * 2, height: innerR * 2)
+            ctx.stroke(
+                Path(ellipseIn: innerRect),
+                with: .color(color),
+                style: StrokeStyle(lineWidth: 2.0)
+            )
+        }
+        .frame(width: 24, height: 24)
+        .scaleEffect(0.5)
+    }
+}
+
+// MARK: - Authentic Xiaomi Bluetooth Voice Remote 2 Pro (RC003) Vector View
 
 struct RemoteVisualView: View {
     @Environment(\.colorScheme) private var colorScheme
@@ -54,8 +98,8 @@ struct RemoteVisualView: View {
         let pitchRad = tilt.pitch * .pi / 180.0
         // Reveals machined brushed-aluminum side thickness opposite the tilt direction
         return CGSize(
-            width: -sin(yawRad) * 16.0,
-            height: sin(pitchRad) * 12.0
+            width: -sin(yawRad) * 14.0,
+            height: sin(pitchRad) * 10.0
         )
     }
 
@@ -70,39 +114,42 @@ struct RemoteVisualView: View {
             remoteChassis
                 .shadow(
                     color: Color.black.opacity(colorScheme == .dark ? 0.50 : 0.22),
-                    radius: editingKey != nil ? 16 : 13,
+                    radius: editingKey != nil ? 15 : 12,
                     x: sideOffset.width * 0.55,
-                    y: editingKey != nil ? 10 : 7
+                    y: editingKey != nil ? 9 : 6
                 )
 
-            roundButton(.power, center: RemoteLayout.remoteButtonCenter(for: .power))
-            roundButton(.voice, center: RemoteLayout.remoteButtonCenter(for: .voice))
+            // Top row: metallic silver Power & Voice buttons with crisp black symbols
+            silverTopButton(.power, center: RemoteLayout.remoteButtonCenter(for: .power))
+            silverTopButton(.voice, center: RemoteLayout.remoteButtonCenter(for: .voice))
 
-            // 方向环与 OK 键使用统一固定极坐标命中层，彻底消除重叠扇形抢事件
+            // Matte black D-pad ring + OK center disc (single polar hit layer)
             unifiedWheel
                 .position(RemoteLayout.dpadCenter)
 
-            roundButton(.back, center: RemoteLayout.remoteButtonCenter(for: .back))
-            roundButton(.home, center: RemoteLayout.remoteButtonCenter(for: .home))
-            roundButton(.menu, center: RemoteLayout.remoteButtonCenter(for: .menu))
+            // Lower matte black circular buttons with crisp white icons
+            blackRoundButton(.back, center: RemoteLayout.remoteButtonCenter(for: .back))
+            blackRoundButton(.home, center: RemoteLayout.remoteButtonCenter(for: .home))
+            blackRoundButton(.menu, center: RemoteLayout.remoteButtonCenter(for: .menu))
 
+            // Matte black tall volume rocker capsule (+ / -)
             volumeRocker
                 .position(
                     x: RemoteLayout.volumeRockerRect.midX,
                     y: RemoteLayout.volumeRockerRect.midY
                 )
 
-            roundButton(.tv, center: RemoteLayout.remoteButtonCenter(for: .tv))
+            blackRoundButton(.tv, center: RemoteLayout.remoteButtonCenter(for: .tv))
         }
         .frame(width: RemoteLayout.remoteWidth, height: RemoteLayout.remoteHeight, alignment: .topLeading)
         .opacity(isDimmed ? 0.68 : 1.0)
         .animation(.easeOut(duration: 0.18), value: isDimmed)
     }
 
-    // MARK: - Side Thickness Extrusion (Machined Brushed Aluminum Rim)
+    // MARK: - Side Thickness Extrusion (Machined Warm Titanium-Silver Edge)
 
     private func sideThicknessExtrusion(offset: CGSize) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: RemoteLayout.remoteCornerRadius, style: .continuous)
         let isLeftSideExposed = offset.width < 0
         return ZStack {
             ForEach([1.0, 0.86, 0.72, 0.58, 0.44, 0.30, 0.16], id: \.self) { t in
@@ -110,10 +157,10 @@ struct RemoteVisualView: View {
                     .fill(
                         LinearGradient(
                             colors: [
-                                Color(red: 0.74, green: 0.755, blue: 0.78),
-                                Color(red: 0.61, green: 0.625, blue: 0.65),
-                                Color(red: 0.52, green: 0.535, blue: 0.56),
-                                Color(red: 0.65, green: 0.665, blue: 0.69),
+                                Color(red: 0.67, green: 0.655, blue: 0.635),
+                                Color(red: 0.55, green: 0.535, blue: 0.515),
+                                Color(red: 0.46, green: 0.445, blue: 0.425),
+                                Color(red: 0.58, green: 0.565, blue: 0.545),
                             ],
                             startPoint: .top,
                             endPoint: .bottom
@@ -124,14 +171,14 @@ struct RemoteVisualView: View {
                             shape.strokeBorder(
                                 LinearGradient(
                                     colors: [
-                                        Color.white.opacity(0.68),
-                                        Color.white.opacity(0.18),
-                                        Color.black.opacity(0.30),
+                                        Color.white.opacity(0.58),
+                                        Color.white.opacity(0.16),
+                                        Color.black.opacity(0.32),
                                     ],
                                     startPoint: isLeftSideExposed ? .leading : .trailing,
                                     endPoint: isLeftSideExposed ? .trailing : .leading
                                 ),
-                                lineWidth: 0.9
+                                lineWidth: 0.8
                             )
                         }
                     }
@@ -142,90 +189,181 @@ struct RemoteVisualView: View {
         .allowsHitTesting(false)
     }
 
-    // MARK: - Anodized Silver Chassis
+    // MARK: - Warm Titanium-Silver Chassis (Flat Top & Bottom, Cylindrical Flank Sheen)
 
     private var remoteChassis: some View {
-        let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: RemoteLayout.remoteCornerRadius, style: .continuous)
         return shape
             .fill(
+                // Horizontal cylindrical metallic reflection matching real RC003 warm silver
                 LinearGradient(
-                    colors: [
-                        Color(red: 0.89, green: 0.90, blue: 0.915),
-                        Color(red: 0.825, green: 0.835, blue: 0.855),
-                        Color(red: 0.765, green: 0.775, blue: 0.795),
+                    stops: [
+                        .init(color: Color(red: 0.53, green: 0.515, blue: 0.498), location: 0.00),
+                        .init(color: Color(red: 0.84, green: 0.828, blue: 0.808), location: 0.09),
+                        .init(color: Color(red: 0.79, green: 0.778, blue: 0.758), location: 0.24),
+                        .init(color: Color(red: 0.75, green: 0.738, blue: 0.716), location: 0.52),
+                        .init(color: Color(red: 0.80, green: 0.788, blue: 0.766), location: 0.78),
+                        .init(color: Color(red: 0.88, green: 0.870, blue: 0.850), location: 0.92),
+                        .init(color: Color(red: 0.59, green: 0.575, blue: 0.555), location: 1.00),
                     ],
-                    startPoint: .top,
-                    endPoint: .bottom
+                    startPoint: .leading,
+                    endPoint: .trailing
                 )
             )
             .overlay(
-                // Subtle cylindrical aluminum sheen across the width
+                // Subtle top-to-bottom ambient studio light falloff
                 shape.fill(
                     LinearGradient(
                         colors: [
+                            Color.white.opacity(0.20),
+                            Color.white.opacity(0.05),
+                            Color.clear,
                             Color.black.opacity(0.08),
-                            Color.white.opacity(0.28),
-                            Color.white.opacity(0.06),
-                            Color.black.opacity(0.09),
                         ],
-                        startPoint: .leading,
-                        endPoint: .trailing
+                        startPoint: .top,
+                        endPoint: .bottom
                     )
                 )
             )
             .overlay(
-                // Inner chamfer highlight
+                // Crisp machined top/bottom chamfer highlight
                 shape.strokeBorder(
                     LinearGradient(
                         colors: [
-                            Color.white.opacity(0.88),
-                            Color.white.opacity(0.32),
-                            Color.black.opacity(0.22),
+                            Color.white.opacity(0.72),
+                            Color.white.opacity(0.18),
+                            Color.black.opacity(0.24),
                         ],
                         startPoint: .top,
                         endPoint: .bottom
                     ),
-                    lineWidth: 1.0
+                    lineWidth: 0.9
                 )
             )
             .overlay(
-                // Crisp subtle outer contrast hairline so silver separates cleanly on light glass
                 shape.stroke(
-                    Color.black.opacity(colorScheme == .dark ? 0.35 : 0.14),
+                    Color.black.opacity(colorScheme == .dark ? 0.36 : 0.16),
                     lineWidth: 0.5
                 )
             )
             .frame(width: RemoteLayout.remoteWidth, height: RemoteLayout.remoteHeight)
     }
 
-    // MARK: - Round Button
+    // MARK: - Top Row Silver Metallic Buttons (Power & Voice)
 
-    private func roundButton(_ key: RemoteKey, center: CGPoint) -> some View {
+    private func silverTopButton(_ key: RemoteKey, center: CGPoint) -> some View {
         let pressed = pressedKeys.contains(key)
         let selected = (editingKey == key)
         let hovered = (hoveredKey == key)
-        let size = RemoteLayout.roundButtonDiameter
+        let size = RemoteLayout.topButtonDiameter
 
         let topColor: Color = pressed
-            ? Color(red: 0.77, green: 0.785, blue: 0.805)
-            : (hovered ? Color(red: 0.97, green: 0.975, blue: 0.985) : Color(red: 0.925, green: 0.932, blue: 0.945))
+            ? Color(red: 0.70, green: 0.69, blue: 0.67)
+            : (hovered ? Color(red: 0.93, green: 0.92, blue: 0.90) : Color(red: 0.87, green: 0.86, blue: 0.84))
         let bottomColor: Color = pressed
-            ? Color(red: 0.69, green: 0.705, blue: 0.725)
-            : (hovered ? Color(red: 0.87, green: 0.88, blue: 0.895) : Color(red: 0.81, green: 0.82, blue: 0.84))
+            ? Color(red: 0.62, green: 0.61, blue: 0.59)
+            : (hovered ? Color(red: 0.84, green: 0.83, blue: 0.81) : Color(red: 0.77, green: 0.76, blue: 0.74))
+
+        let glyphColor: Color = (pressed || selected)
+            ? Color.accentColor
+            : Color(white: hovered ? 0.05 : 0.12)
 
         return Button {
             onSelectKey(key)
         } label: {
             ZStack {
-                // Machined recessed gap
+                // Dark precision recessed ring around silver button
                 Circle()
-                    .fill(Color.black.opacity(0.20))
+                    .fill(Color.black.opacity(0.42))
                     .frame(width: size + 2, height: size + 2)
 
                 Circle()
                     .fill(
                         RadialGradient(
                             colors: [topColor, bottomColor],
+                            center: UnitPoint(x: 0.38, y: 0.32),
+                            startRadius: 1,
+                            endRadius: size * 0.68
+                        )
+                    )
+                    .frame(width: size, height: size)
+                    .overlay(
+                        Circle()
+                            .strokeBorder(
+                                LinearGradient(
+                                    colors: [
+                                        Color.white.opacity(pressed ? 0.25 : 0.78),
+                                        Color.black.opacity(0.24),
+                                    ],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                ),
+                                lineWidth: 0.7
+                            )
+                    )
+                    .overlay(
+                        Circle()
+                            .fill(Color.accentColor.opacity(pressed ? 0.24 : (selected ? 0.15 : 0)))
+                    )
+                    .overlay(
+                        Circle()
+                            .strokeBorder(
+                                Color.accentColor.opacity(pressed ? 0.96 : (selected ? 0.92 : 0)),
+                                lineWidth: pressed || selected ? 1.5 : 0
+                            )
+                    )
+
+                if key == .voice {
+                    XiaoAiVoiceGlyph(color: glyphColor)
+                } else {
+                    Image(systemName: "power")
+                        .font(.system(size: 19, weight: .semibold))
+                        .foregroundStyle(glyphColor)
+                        .scaleEffect(0.5)
+                }
+            }
+            .scaleEffect(pressed && !reduceMotion ? 0.94 : 1.0)
+            .animation(.easeOut(duration: pressed ? 0.1 : 0.2), value: pressed)
+            .animation(.easeOut(duration: 0.12), value: selected)
+            .animation(.easeOut(duration: 0.1), value: hovered)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(key.displayName)
+        .contentShape(Circle())
+        .onHover { inside in
+            if inside {
+                onHoverKey(key)
+            } else if hoveredKey == key {
+                onHoverKey(nil)
+            }
+        }
+        .position(center)
+    }
+
+    // MARK: - Lower Matte Black Circular Buttons (Back, Home, Menu, TV)
+
+    private func blackRoundButton(_ key: RemoteKey, center: CGPoint) -> some View {
+        let pressed = pressedKeys.contains(key)
+        let selected = (editingKey == key)
+        let hovered = (hoveredKey == key)
+        let size = RemoteLayout.lowerButtonDiameter
+
+        return Button {
+            onSelectKey(key)
+        } label: {
+            ZStack {
+                // Dark precision moat against silver chassis
+                Circle()
+                    .fill(Color.black.opacity(0.55))
+                    .frame(width: size + 2, height: size + 2)
+
+                Circle()
+                    .fill(
+                        RadialGradient(
+                            colors: [
+                                Color(white: pressed ? 0.14 : (hovered ? 0.26 : 0.21)),
+                                Color(white: pressed ? 0.10 : (hovered ? 0.19 : 0.145)),
+                            ],
                             center: UnitPoint(x: 0.36, y: 0.30),
                             startRadius: 1,
                             endRadius: size * 0.68
@@ -237,28 +375,28 @@ struct RemoteVisualView: View {
                             .strokeBorder(
                                 LinearGradient(
                                     colors: [
-                                        Color.white.opacity(pressed ? 0.32 : 0.86),
-                                        Color.black.opacity(0.20),
+                                        Color.white.opacity(pressed ? 0.06 : 0.18),
+                                        Color.black.opacity(0.50),
                                     ],
                                     startPoint: .top,
                                     endPoint: .bottom
                                 ),
-                                lineWidth: 0.8
+                                lineWidth: 0.75
                             )
                     )
                     .overlay(
                         Circle()
-                            .fill(Color.accentColor.opacity(pressed ? 0.24 : (selected ? 0.14 : 0)))
+                            .fill(Color.accentColor.opacity(pressed ? 0.30 : (selected ? 0.18 : 0)))
                     )
                     .overlay(
                         Circle()
                             .strokeBorder(
-                                Color.accentColor.opacity(pressed ? 0.95 : (selected ? 0.90 : 0)),
-                                lineWidth: pressed || selected ? 1.6 : 0
+                                Color.accentColor.opacity(pressed ? 0.96 : (selected ? 0.90 : 0)),
+                                lineWidth: pressed || selected ? 1.5 : 0
                             )
                     )
 
-                roundButtonGlyph(for: key, pressed: pressed, selected: selected, hovered: hovered)
+                blackButtonGlyph(for: key, emphasized: pressed || selected || hovered)
             }
             .scaleEffect(pressed && !reduceMotion ? 0.94 : 1.0)
             .animation(.easeOut(duration: pressed ? 0.1 : 0.2), value: pressed)
@@ -279,32 +417,35 @@ struct RemoteVisualView: View {
     }
 
     @ViewBuilder
-    private func roundButtonGlyph(for key: RemoteKey, pressed: Bool, selected: Bool, hovered: Bool) -> some View {
-        let fg: Color = {
-            if pressed || selected {
-                return Color.accentColor
-            }
-            if key == .power {
-                return Color(red: 0.84, green: 0.20, blue: 0.18)
-            }
-            return hovered ? Color(white: 0.10) : Color(white: 0.23)
-        }()
-
-        // Render at 2x font size scaled 0.5x so macro zoom stays razor-sharp
+    private func blackButtonGlyph(for key: RemoteKey, emphasized: Bool) -> some View {
+        let fg = Color.white.opacity(emphasized ? 0.98 : 0.86)
+        // Render at 2x size scaled 0.5x so macro zoom stays razor-sharp
         if key == .tv {
+            // Authentic RC003 [TV] rounded rectangle badge
             Text("TV")
-                .font(.system(size: 18, weight: .semibold, design: .rounded))
+                .font(.system(size: 13.5, weight: .semibold, design: .rounded))
+                .foregroundStyle(fg)
+                .padding(.horizontal, 5)
+                .padding(.vertical, 2)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        .strokeBorder(fg, lineWidth: 1.7)
+                )
+                .scaleEffect(0.5)
+        } else if key == .back {
+            Image(systemName: "chevron.left")
+                .font(.system(size: 20, weight: .medium))
                 .foregroundStyle(fg)
                 .scaleEffect(0.5)
         } else {
             Image(systemName: RemoteLayout.symbolName(for: key))
-                .font(.system(size: 22, weight: .medium))
+                .font(.system(size: 20, weight: .medium))
                 .foregroundStyle(fg)
                 .scaleEffect(0.5)
         }
     }
 
-    // MARK: - Unified D-Pad + OK Wheel (Single Polar Hit Layer)
+    // MARK: - Unified Matte Black D-Pad + OK Wheel (Single Polar Hit Layer)
 
     private var unifiedWheel: some View {
         let frameSize = RemoteLayout.dpadFrameSize
@@ -356,25 +497,22 @@ struct RemoteVisualView: View {
         let tilt = dpadTilt
 
         return ZStack {
-            // Outer machined moat
+            // Outer precision recess against silver chassis
             Circle()
-                .fill(Color.black.opacity(0.22))
-                .frame(width: outer + 4, height: outer + 4)
+                .fill(Color.black.opacity(0.56))
+                .frame(width: outer + 2.5, height: outer + 2.5)
 
-            // Spun anodized silver aluminum ring
+            // Authentic smooth matte charcoal black navigation ring
             Circle()
                 .fill(
-                    AngularGradient(
+                    LinearGradient(
                         colors: [
-                            Color(red: 0.85, green: 0.86, blue: 0.875),
-                            Color(red: 0.92, green: 0.93, blue: 0.945),
-                            Color(red: 0.79, green: 0.80, blue: 0.82),
-                            Color(red: 0.88, green: 0.89, blue: 0.905),
-                            Color(red: 0.80, green: 0.81, blue: 0.83),
-                            Color(red: 0.91, green: 0.92, blue: 0.935),
-                            Color(red: 0.85, green: 0.86, blue: 0.875),
+                            Color(white: 0.225),
+                            Color(white: 0.175),
+                            Color(white: 0.155),
                         ],
-                        center: .center
+                        startPoint: .top,
+                        endPoint: .bottom
                     )
                 )
                 .frame(width: outer, height: outer)
@@ -383,28 +521,28 @@ struct RemoteVisualView: View {
                         .strokeBorder(
                             LinearGradient(
                                 colors: [
-                                    Color.white.opacity(0.86),
-                                    Color.white.opacity(0.26),
-                                    Color.black.opacity(0.22),
+                                    Color.white.opacity(0.16),
+                                    Color.white.opacity(0.04),
+                                    Color.black.opacity(0.45),
                                 ],
                                 startPoint: .top,
                                 endPoint: .bottom
                             ),
-                            lineWidth: 1.0
+                            lineWidth: 0.85
                         )
                 )
 
-            dpadSectorArtwork(.up, start: .degrees(-135), end: .degrees(-45), dotOffset: CGSize(width: 0, height: -38))
-            dpadSectorArtwork(.right, start: .degrees(-45), end: .degrees(45), dotOffset: CGSize(width: 38, height: 0))
-            dpadSectorArtwork(.down, start: .degrees(45), end: .degrees(135), dotOffset: CGSize(width: 0, height: 38))
-            dpadSectorArtwork(.left, start: .degrees(135), end: .degrees(225), dotOffset: CGSize(width: -38, height: 0))
+            dpadSectorArtwork(.up, start: .degrees(-135), end: .degrees(-45))
+            dpadSectorArtwork(.right, start: .degrees(-45), end: .degrees(45))
+            dpadSectorArtwork(.down, start: .degrees(45), end: .degrees(135))
+            dpadSectorArtwork(.left, start: .degrees(135), end: .degrees(225))
 
-            // Inner machined moat separating OK disc
+            // Clean recessed moat around OK disc
             Circle()
-                .fill(Color.black.opacity(0.26))
+                .fill(Color.black.opacity(0.76))
                 .frame(width: inner, height: inner)
         }
-        .frame(width: outer + 4, height: outer + 4)
+        .frame(width: outer + 3, height: outer + 3)
         .rotation3DEffect(
             .degrees(tilt.angle),
             axis: (x: tilt.x, y: tilt.y, z: 0),
@@ -416,8 +554,7 @@ struct RemoteVisualView: View {
     private func dpadSectorArtwork(
         _ key: RemoteKey,
         start: Angle,
-        end: Angle,
-        dotOffset: CGSize
+        end: Angle
     ) -> some View {
         let outerR = RemoteLayout.dpadOuterDiameter / 2
         let innerR = RemoteLayout.dpadInnerDiameter / 2
@@ -426,35 +563,24 @@ struct RemoteVisualView: View {
         let hovered = (hoveredKey == key)
         let sector = AnnularSector(innerRadius: innerR, outerRadius: outerR, startAngle: start, endAngle: end)
 
-        return ZStack {
-            sector
-                .fill(
-                    pressed
-                        ? Color.accentColor.opacity(0.28)
-                        : (selected
-                            ? Color.accentColor.opacity(0.16)
-                            : (hovered ? Color.white.opacity(0.32) : Color.clear))
+        return sector
+            .fill(
+                pressed
+                    ? Color.accentColor.opacity(0.38)
+                    : (selected
+                        ? Color.accentColor.opacity(0.24)
+                        : (hovered ? Color.white.opacity(0.11) : Color.clear))
+            )
+            .overlay(
+                sector.stroke(
+                    Color.accentColor.opacity(pressed ? 0.92 : (selected ? 0.78 : 0)),
+                    lineWidth: pressed || selected ? 1.2 : 0
                 )
-                .overlay(
-                    sector.stroke(
-                        Color.accentColor.opacity(pressed ? 0.92 : (selected ? 0.78 : 0)),
-                        lineWidth: pressed || selected ? 1.3 : 0
-                    )
-                )
-
-            Circle()
-                .fill(
-                    pressed || selected
-                        ? Color.accentColor
-                        : (hovered ? Color(white: 0.14) : Color(white: 0.30, opacity: 0.68))
-                )
-                .frame(width: 3.8, height: 3.8)
-                .offset(dotOffset)
-        }
-        .frame(width: RemoteLayout.dpadOuterDiameter, height: RemoteLayout.dpadOuterDiameter)
-        .animation(.easeOut(duration: pressed ? 0.1 : 0.2), value: pressed)
-        .animation(.easeOut(duration: 0.12), value: selected)
-        .animation(.easeOut(duration: 0.1), value: hovered)
+            )
+            .frame(width: RemoteLayout.dpadOuterDiameter, height: RemoteLayout.dpadOuterDiameter)
+            .animation(.easeOut(duration: pressed ? 0.1 : 0.2), value: pressed)
+            .animation(.easeOut(duration: 0.12), value: selected)
+            .animation(.easeOut(duration: 0.1), value: hovered)
     }
 
     private var okArtwork: some View {
@@ -464,18 +590,14 @@ struct RemoteVisualView: View {
         let hovered = (hoveredKey == key)
         let size = RemoteLayout.okDiameter
 
-        let topColor: Color = pressed
-            ? Color(red: 0.76, green: 0.775, blue: 0.795)
-            : (hovered ? Color(red: 0.96, green: 0.97, blue: 0.98) : Color(red: 0.915, green: 0.922, blue: 0.935))
-        let bottomColor: Color = pressed
-            ? Color(red: 0.68, green: 0.695, blue: 0.715)
-            : (hovered ? Color(red: 0.86, green: 0.87, blue: 0.885) : Color(red: 0.80, green: 0.81, blue: 0.83))
-
         return Circle()
             .fill(
                 RadialGradient(
-                    colors: [topColor, bottomColor],
-                    center: UnitPoint(x: 0.36, y: 0.30),
+                    colors: [
+                        Color(white: pressed ? 0.13 : (hovered ? 0.25 : 0.20)),
+                        Color(white: pressed ? 0.095 : (hovered ? 0.18 : 0.15)),
+                    ],
+                    center: UnitPoint(x: 0.36, y: 0.32),
                     startRadius: 2,
                     endRadius: size * 0.68
                 )
@@ -486,24 +608,24 @@ struct RemoteVisualView: View {
                     .strokeBorder(
                         LinearGradient(
                             colors: [
-                                Color.white.opacity(pressed ? 0.32 : 0.88),
-                                Color.black.opacity(0.22),
+                                Color.white.opacity(pressed ? 0.05 : 0.16),
+                                Color.black.opacity(0.48),
                             ],
                             startPoint: .top,
                             endPoint: .bottom
                         ),
-                        lineWidth: 0.9
+                        lineWidth: 0.8
                     )
             )
             .overlay(
                 Circle()
-                    .fill(Color.accentColor.opacity(pressed ? 0.24 : (selected ? 0.14 : 0)))
+                    .fill(Color.accentColor.opacity(pressed ? 0.30 : (selected ? 0.18 : 0)))
             )
             .overlay(
                 Circle()
                     .strokeBorder(
-                        Color.accentColor.opacity(pressed ? 0.95 : (selected ? 0.90 : 0)),
-                        lineWidth: pressed || selected ? 1.6 : 0
+                        Color.accentColor.opacity(pressed ? 0.96 : (selected ? 0.90 : 0)),
+                        lineWidth: pressed || selected ? 1.5 : 0
                     )
             )
             .scaleEffect(pressed && !reduceMotion ? 0.96 : 1.0)
@@ -512,7 +634,7 @@ struct RemoteVisualView: View {
             .animation(.easeOut(duration: 0.1), value: hovered)
     }
 
-    // MARK: - Volume Rocker Capsule
+    // MARK: - Matte Black Volume Rocker Capsule (+ / -)
 
     private var volumeRocker: some View {
         let w = RemoteLayout.volumeRockerRect.width
@@ -525,18 +647,18 @@ struct RemoteVisualView: View {
         let downHovered = (hoveredKey == .volumeDown)
 
         return ZStack {
-            // Machined recessed gap
+            // Precision recessed moat
             Capsule(style: .circular)
-                .fill(Color.black.opacity(0.20))
+                .fill(Color.black.opacity(0.55))
                 .frame(width: w + 2, height: h + 2)
 
             Capsule(style: .circular)
                 .fill(
                     LinearGradient(
                         colors: [
-                            Color(red: 0.92, green: 0.93, blue: 0.94),
-                            Color(red: 0.83, green: 0.84, blue: 0.86),
-                            Color(red: 0.89, green: 0.90, blue: 0.915),
+                            Color(white: 0.215),
+                            Color(white: 0.165),
+                            Color(white: 0.195),
                         ],
                         startPoint: .top,
                         endPoint: .bottom
@@ -549,18 +671,14 @@ struct RemoteVisualView: View {
                             Rectangle()
                                 .fill(
                                     upPressed
-                                        ? Color.accentColor.opacity(0.24)
+                                        ? Color.accentColor.opacity(0.32)
                                         : (upSelected
-                                            ? Color.accentColor.opacity(0.14)
-                                            : (upHovered ? Color.white.opacity(0.32) : Color.clear))
+                                            ? Color.accentColor.opacity(0.20)
+                                            : (upHovered ? Color.white.opacity(0.11) : Color.clear))
                                 )
                             Image(systemName: "plus")
-                                .font(.system(size: 22, weight: .semibold))
-                                .foregroundStyle(
-                                    upPressed || upSelected
-                                        ? Color.accentColor
-                                        : (upHovered ? Color(white: 0.10) : Color(white: 0.23))
-                                )
+                                .font(.system(size: 21, weight: .medium))
+                                .foregroundStyle(Color.white.opacity(upPressed || upSelected || upHovered ? 0.98 : 0.86))
                                 .scaleEffect(0.5)
                         }
                         .frame(width: w, height: h / 2)
@@ -578,18 +696,14 @@ struct RemoteVisualView: View {
                             Rectangle()
                                 .fill(
                                     downPressed
-                                        ? Color.accentColor.opacity(0.24)
+                                        ? Color.accentColor.opacity(0.32)
                                         : (downSelected
-                                            ? Color.accentColor.opacity(0.14)
-                                            : (downHovered ? Color.white.opacity(0.32) : Color.clear))
+                                            ? Color.accentColor.opacity(0.20)
+                                            : (downHovered ? Color.white.opacity(0.11) : Color.clear))
                                 )
                             Image(systemName: "minus")
-                                .font(.system(size: 22, weight: .semibold))
-                                .foregroundStyle(
-                                    downPressed || downSelected
-                                        ? Color.accentColor
-                                        : (downHovered ? Color(white: 0.10) : Color(white: 0.23))
-                                )
+                                .font(.system(size: 21, weight: .medium))
+                                .foregroundStyle(Color.white.opacity(downPressed || downSelected || downHovered ? 0.98 : 0.86))
                                 .scaleEffect(0.5)
                         }
                         .frame(width: w, height: h / 2)
@@ -606,30 +720,24 @@ struct RemoteVisualView: View {
                     .clipShape(Capsule(style: .circular))
                 )
                 .overlay(
-                    // Subtle center divider line
-                    Rectangle()
-                        .fill(Color.black.opacity(0.08))
-                        .frame(width: w - 8, height: 0.5)
-                )
-                .overlay(
                     Capsule(style: .circular)
                         .strokeBorder(
                             LinearGradient(
                                 colors: [
-                                    Color.white.opacity(0.84),
-                                    Color.black.opacity(0.20),
+                                    Color.white.opacity(0.18),
+                                    Color.black.opacity(0.48),
                                 ],
                                 startPoint: .top,
                                 endPoint: .bottom
                             ),
-                            lineWidth: 0.8
+                            lineWidth: 0.75
                         )
                 )
                 .overlay(
                     Capsule(style: .circular)
                         .strokeBorder(
                             Color.accentColor.opacity(
-                                (upPressed || downPressed) ? 0.90 : ((upSelected || downSelected) ? 0.80 : 0)
+                                (upPressed || downPressed) ? 0.94 : ((upSelected || downSelected) ? 0.84 : 0)
                             ),
                             lineWidth: (upPressed || downPressed || upSelected || downSelected) ? 1.5 : 0
                         )
