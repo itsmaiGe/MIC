@@ -6,307 +6,234 @@ struct SettingsView: View {
 
     var body: some View {
         let model = controller.model
-        VStack(spacing: 0) {
-            topStatusBar(model: model)
-            Divider()
+        let ui = controller.ui
 
-            if model.isStandby {
-                standbyBanner(model: model)
-                Divider()
+        ZStack(alignment: .topLeading) {
+            // Active-only connector line layer (zero lines at rest)
+            connectorLayer(model: model, ui: ui)
+                .allowsHitTesting(false)
+
+            // Left mapping column (3 glass panels)
+            KeyMappingColumn(side: .left, controller: controller)
+                .offset(x: RemoteLayout.leftColumnX, y: 0)
+
+            // Center sculpted RC003 remote
+            RemoteVisualView(
+                pressedKeys: model.pressedKeys,
+                editingKey: ui.editingKey,
+                hoveredKey: ui.hoveredKey,
+                isDimmed: model.isDimmed,
+                onHoverKey: { ui.hoveredKey = $0 },
+                onSelectKey: { controller.toggleEditing(for: $0) }
+            )
+            .offset(x: RemoteLayout.remoteX, y: RemoteLayout.remoteTopY)
+
+            // Right mapping column (3 glass panels)
+            KeyMappingColumn(side: .right, controller: controller)
+                .offset(x: RemoteLayout.rightColumnX, y: 0)
+
+            // Conditional floating notice capsule over the faded lower handle area
+            if model.shouldShowPermissionBanner || model.statusNote != nil {
+                floatingNotice(model: model)
+                    .frame(width: RemoteLayout.windowWidth, alignment: .center)
+                    .offset(y: RemoteLayout.stageHeight - 46)
             }
-
-            if model.shouldShowPermissionBanner {
-                permissionBanner(model: model)
-                Divider()
-            }
-
-            tableHeader
-            Divider()
-
-            ScrollView {
-                LazyVStack(spacing: 0) {
-                    ForEach(RemoteKey.allCases) { key in
-                        keyRow(key: key, model: model)
-                        Divider()
-                    }
-                }
-            }
-
-            Divider()
-            bottomBar(model: model)
         }
-        .frame(minWidth: 480, idealWidth: 496, maxWidth: 620, minHeight: 540, idealHeight: 560)
+        .frame(width: RemoteLayout.windowWidth, height: RemoteLayout.stageHeight, alignment: .topLeading)
+        .toolbar(removing: .title)
+        .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                toolbarStatus(model: model)
+            }
+
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button {
+                    controller.togglePause()
+                } label: {
+                    Image(systemName: model.isPaused ? "play.fill" : "pause.fill")
+                }
+                .help(model.isPaused ? "恢复映射" : "暂停映射")
+
+                Menu {
+                    Toggle(
+                        "开机自启",
+                        isOn: Binding(
+                            get: { model.launchAtLogin },
+                            set: { controller.setLaunchAtLogin($0) }
+                        )
+                    )
+
+                    Divider()
+
+                    Button("恢复全部默认…") {
+                        ui.showResetAllConfirmation = true
+                    }
+
+                    Button("在访达中显示配置文件") {
+                        controller.revealConfigFile()
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                }
+                .help("更多选项")
+            }
+        }
+        .confirmationDialog(
+            "恢复全部 13 颗按键为默认映射？",
+            isPresented: Binding(
+                get: { ui.showResetAllConfirmation },
+                set: { ui.showResetAllConfirmation = $0 }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("恢复默认", role: .destructive) {
+                controller.resetToDefaults()
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("当前自定义的单按、双击与连发设置会被覆盖。")
+        }
         .onAppear {
             controller.onMenuOrWindowOpened()
         }
         .onDisappear {
-            controller.cancelShortcutRecording()
+            controller.clearWindowTransientState()
         }
     }
 
-    // MARK: - Top Bar
+    // MARK: - Toolbar Status
 
-    private func topStatusBar(model: AppModel) -> some View {
+    private func toolbarStatus(model: AppModel) -> some View {
         HStack(spacing: 12) {
             HStack(spacing: 6) {
                 Circle()
                     .fill(statusDotColor(model: model))
-                    .frame(width: 8, height: 8)
+                    .frame(width: 7, height: 7)
                 Text(model.connectionSummary)
-                    .font(.headline)
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(.primary)
             }
 
-            Text("电量 \(model.batteryText)")
-                .font(.subheadline)
-                .foregroundStyle(model.isLowBattery ? .red : .secondary)
-
-            Spacer()
-
-            Toggle(
-                "开机自启",
-                isOn: Binding(
-                    get: { model.launchAtLogin },
-                    set: { controller.setLaunchAtLogin($0) }
-                )
-            )
-            .toggleStyle(.checkbox)
-            .font(.subheadline)
+            HStack(spacing: 4) {
+                Image(systemName: model.batterySymbolName)
+                    .font(.system(size: 13))
+                Text(model.batteryText)
+                    .font(.system(size: 12.5, weight: .medium).monospacedDigit())
+            }
+            .foregroundStyle(model.isLowBattery ? Color.red : Color.secondary)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.horizontal, 6)
     }
 
     private func statusDotColor(model: AppModel) -> Color {
-        if model.isStandby { return .orange }
         if !model.isConnected { return .gray }
-        if model.isPaused { return .yellow }
+        if model.isPaused { return .orange }
         return .green
     }
 
-    // MARK: - Standby Banner
+    // MARK: - Active-Only Connector Layer
 
-    private func standbyBanner(model: AppModel) -> some View {
-        HStack(spacing: 10) {
-            Text(
-                model.isRemoteMicRunning
-                    ? "检测到无线麦正在运行，MIC 当前待机（不写映射、不注入按键）。"
-                    : "无线麦已退出，正在自动接管按键映射…"
-            )
-            .font(.caption)
-            .foregroundStyle(.primary)
-            Spacer()
-            if model.isRemoteMicRunning {
-                Button("退出无线麦并接管") {
-                    controller.quitRemoteMicAndTakeOver()
-                }
-                .controlSize(.small)
+    private func activeConnectorKeys(model: AppModel, ui: UIState) -> [(key: RemoteKey, emphasized: Bool)] {
+        if !model.pressedKeys.isEmpty {
+            return RemoteKey.allCases.compactMap { key in
+                model.pressedKeys.contains(key) ? (key, true) : nil
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .background(Color.orange.opacity(0.12))
+        if let editing = ui.editingKey {
+            return [(editing, true)]
+        }
+        if let hovered = ui.hoveredKey {
+            return [(hovered, false)]
+        }
+        return []
     }
 
-    // MARK: - Permission Banner
+    private func connectorLayer(model: AppModel, ui: UIState) -> some View {
+        let items = activeConnectorKeys(model: model, ui: ui)
+        return ZStack {
+            ForEach(items, id: \.key) { item in
+                let start = RemoteLayout.remoteAnchorPoint(for: item.key)
+                let end = RemoteLayout.rowAnchorPoint(for: item.key)
+                let side = RemoteLayout.side(for: item.key)
+                let dy = abs(end.y - start.y)
+                let dir: CGFloat = (side == .left) ? -1 : 1
+                let rawBendX = start.x + dir * dy
+                let bendX: CGFloat = (side == .left)
+                    ? max(end.x + 6, rawBendX)
+                    : min(end.x - 6, rawBendX)
+                let bend = CGPoint(x: bendX, y: end.y)
 
-    private func permissionBanner(model: AppModel) -> some View {
-        HStack(spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
+                Path { path in
+                    path.move(to: start)
+                    if dy > 1.5 {
+                        path.addLine(to: bend)
+                    }
+                    path.addLine(to: end)
+                }
+                .stroke(
+                    item.emphasized ? Color.accentColor.opacity(0.85) : Color.secondary.opacity(0.42),
+                    style: StrokeStyle(lineWidth: item.emphasized ? 1.5 : 1.0, lineCap: .round, lineJoin: .round)
+                )
+
+                Circle()
+                    .fill(item.emphasized ? Color.accentColor : Color.secondary.opacity(0.6))
+                    .frame(width: item.emphasized ? 5 : 4, height: item.emphasized ? 5 : 4)
+                    .position(start)
+            }
+        }
+        .frame(width: RemoteLayout.windowWidth, height: RemoteLayout.stageHeight)
+        .animation(.easeOut(duration: 0.14), value: items.map(\.key))
+    }
+
+    // MARK: - Floating Notice Capsule
+
+    @ViewBuilder
+    private func floatingNotice(model: AppModel) -> some View {
+        if model.shouldShowPermissionBanner {
+            HStack(spacing: 8) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
                 Text("缺少权限：\(model.missingPermissions.joined(separator: "、"))")
                     .font(.caption)
-                    .fontWeight(.medium)
-                if !model.canInjectEvents {
-                    Text("缺输入监控或辅助功能时仅保留 Fn 映射，其余键保持系统原生。")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                    .foregroundStyle(.primary)
+
+                if !model.hasInputMonitoring {
+                    Button("输入监控") { controller.openInputMonitoringSettings() }
+                        .buttonStyle(.glass)
+                        .controlSize(.small)
                 }
-            }
-            Spacer()
-            if !model.hasInputMonitoring {
-                Button("输入监控") { controller.openInputMonitoringSettings() }
+                if !model.hasAccessibility {
+                    Button("辅助功能") { controller.openAccessibilitySettings() }
+                        .buttonStyle(.glass)
+                        .controlSize(.small)
+                }
+                if model.needsBluetoothPermissionBanner {
+                    Button("蓝牙") { controller.openBluetoothSettings() }
+                        .buttonStyle(.glass)
+                        .controlSize(.small)
+                }
+                Button("刷新") { controller.refreshPermissionsAndSync() }
+                    .buttonStyle(.glass)
                     .controlSize(.small)
             }
-            if !model.hasAccessibility {
-                Button("辅助功能") { controller.openAccessibilitySettings() }
-                    .controlSize(.small)
-            }
-            if model.needsBluetoothPermissionBanner {
-                Button("蓝牙") { controller.openBluetoothSettings() }
-                    .controlSize(.small)
-            }
-            Button("刷新") { controller.refreshPermissionsAndSync() }
-                .controlSize(.small)
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .background(Color.yellow.opacity(0.12))
-    }
-
-    // MARK: - 13-Key Table
-
-    private var tableHeader: some View {
-        HStack(spacing: 8) {
-            Text("按键")
-                .frame(width: 66, alignment: .leading)
-            Text("单按")
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Text("双击")
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Text("连发")
-                .frame(width: 44, alignment: .center)
-        }
-        .font(.caption)
-        .foregroundStyle(.secondary)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 6)
-        .background(Color(nsColor: .windowBackgroundColor))
-    }
-
-    private func keyRow(key: RemoteKey, model: AppModel) -> some View {
-        let binding = model.config.binding(for: key)
-        let isPressed = model.pressedKeys.contains(key)
-        let isRecordingSingle = model.recorderTarget == RecorderTarget(key: key, slot: .single)
-        let isRecordingDouble = model.recorderTarget == RecorderTarget(key: key, slot: .double)
-
-        return HStack(spacing: 8) {
-            Text(key.displayName)
-                .font(.system(.body, weight: isPressed ? .semibold : .regular))
-                .frame(width: 66, alignment: .leading)
-
-            Group {
-                if isRecordingSingle {
-                    ShortcutRecorderInlineView {
-                        controller.cancelShortcutRecording()
-                    }
-                } else {
-                    actionMenu(
-                        current: binding.single,
-                        allowFn: true,
-                        isDoubleSlot: false,
-                        onSelect: { action in
-                            controller.updateAction(for: key, slot: .single, action: action)
-                        },
-                        onStartRecord: {
-                            controller.startShortcutRecording(for: key, slot: .single)
-                        }
-                    )
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            Group {
-                if binding.isFn {
-                    Text("—")
-                        .foregroundStyle(.tertiary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.leading, 8)
-                } else if isRecordingDouble {
-                    ShortcutRecorderInlineView {
-                        controller.cancelShortcutRecording()
-                    }
-                } else {
-                    actionMenu(
-                        current: binding.double,
-                        allowFn: false,
-                        isDoubleSlot: true,
-                        onSelect: { action in
-                            controller.updateAction(for: key, slot: .double, action: action)
-                        },
-                        onStartRecord: {
-                            controller.startShortcutRecording(for: key, slot: .double)
-                        }
-                    )
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            Group {
-                if binding.isFn {
-                    Text("—")
-                        .foregroundStyle(.tertiary)
-                } else {
-                    Toggle(
-                        "",
-                        isOn: Binding(
-                            get: { binding.repeatOnHold },
-                            set: { controller.updateRepeat(for: key, enabled: $0) }
-                        )
-                    )
-                    .labelsHidden()
-                    .toggleStyle(.checkbox)
-                }
-            }
-            .frame(width: 44, alignment: .center)
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 5)
-        .background(isPressed ? Color.accentColor.opacity(0.18) : Color.clear)
-    }
-
-    private func actionMenu(
-        current: KeyAction,
-        allowFn: Bool,
-        isDoubleSlot: Bool,
-        onSelect: @escaping (KeyAction) -> Void,
-        onStartRecord: @escaping () -> Void
-    ) -> some View {
-        Menu {
-            Button("录制快捷键…", action: onStartRecord)
-
-            if allowFn {
-                Button("Fn（按住说话）") { onSelect(.fn) }
-            }
-
-            Menu("右键") {
-                ForEach(RightClickMode.allCases, id: \.self) { mode in
-                    Button(mode.displayName) { onSelect(.rightClick(mode)) }
-                }
-            }
-
-            Menu("系统") {
-                ForEach(SystemAction.allCases, id: \.self) { act in
-                    Button(act.displayName) { onSelect(.system(act)) }
-                }
-            }
-
-            Menu("媒体") {
-                ForEach(MediaAction.allCases, id: \.self) { act in
-                    Button(act.displayName) { onSelect(.media(act)) }
-                }
-            }
-
-            Divider()
-
-            Button("不做任何事") { onSelect(.none) }
-        } label: {
-            Text(current.displayTitle(isDoubleSlot: isDoubleSlot))
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .menuStyle(.borderlessButton)
-        .controlSize(.small)
-    }
-
-    // MARK: - Bottom Bar
-
-    private func bottomBar(model: AppModel) -> some View {
-        HStack(spacing: 10) {
-            if let note = model.statusNote {
-                Text(note)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 6)
+            .glassEffect(.regular.tint(.orange.opacity(0.28)), in: .capsule)
+        } else if let note = model.statusNote {
+            HStack(spacing: 6) {
+                Image(systemName: "info.circle.fill")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                Text(note)
+                    .font(.caption)
+                    .foregroundStyle(.primary)
                     .lineLimit(1)
             }
-            Spacer()
-            Button("恢复默认") {
-                controller.resetToDefaults()
-            }
-            Button("显示配置文件") {
-                controller.revealConfigFile()
-            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 6)
+            .glassEffect(.regular, in: .capsule)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
     }
 }

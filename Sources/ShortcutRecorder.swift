@@ -38,16 +38,14 @@ final class ShortcutRecorderController {
             return nil
         }
 
+        // 不监听 NSWindow.didResignKeyNotification，避免在 Popover 内触发菜单关闭时误取消录制；
+        // 应用失焦或 Popover 关闭时自然取消。
         let nc = NotificationCenter.default
-        let obs1 = nc.addObserver(forName: NSWindow.didResignKeyNotification, object: nil, queue: .main) { [weak self] _ in
+        let obs = nc.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
             self?.stop()
             onCancel()
         }
-        let obs2 = nc.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
-            self?.stop()
-            onCancel()
-        }
-        focusObservers = [obs1, obs2]
+        focusObservers = [obs]
     }
 
     func stop() {
@@ -68,24 +66,31 @@ struct ShortcutRecorderInlineView: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Text("请按下快捷键…")
+            Image(systemName: "keyboard")
                 .font(.caption)
+                .foregroundStyle(Color.accentColor)
+            Text("请按下快捷键…")
+                .font(.subheadline)
                 .foregroundStyle(.primary)
                 .lineLimit(1)
-            Button("取消", action: onCancel)
-                .buttonStyle(.borderless)
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            Spacer(minLength: 4)
+            Button(action: onCancel) {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            .help("取消录制")
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 3)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
-            RoundedRectangle(cornerRadius: 5)
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .fill(Color.accentColor.opacity(0.14))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 5)
-                        .stroke(Color.accentColor.opacity(0.6), lineWidth: 1)
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .stroke(Color.accentColor.opacity(0.65), lineWidth: 1)
                 )
         )
     }

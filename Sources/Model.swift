@@ -371,6 +371,18 @@ struct KeyBinding: Codable, Equatable {
     var isFn: Bool {
         single == .fn
     }
+
+    var secondarySummary: String? {
+        guard !isFn else { return nil }
+        var parts: [String] = []
+        if double != .none {
+            parts.append("双击 \(double.displayTitle(isDoubleSlot: true))")
+        }
+        if repeatOnHold {
+            parts.append("连发")
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
 }
 
 struct TimingConfig: Codable, Equatable {
@@ -470,6 +482,19 @@ struct RecorderTarget: Equatable, Hashable {
 // MARK: - Observable App State
 
 @Observable
+final class UIState {
+    var hoveredKey: RemoteKey?
+    var editingKey: RemoteKey?
+    var showResetAllConfirmation: Bool = false
+
+    func resetTransient() {
+        hoveredKey = nil
+        editingKey = nil
+        showResetAllConfirmation = false
+    }
+}
+
+@Observable
 final class AppModel {
     var config: AppConfig = .defaults
     var isConnected: Bool = false
@@ -477,8 +502,6 @@ final class AppModel {
     var pressedKeys: Set<RemoteKey> = []
     var batteryLevel: Int?
     var isPaused: Bool = false
-    var isRemoteMicRunning: Bool = false
-    var isTakeoverPending: Bool = false
 
     var hasAccessibility: Bool = false
     var hasInputMonitoring: Bool = false
@@ -488,12 +511,8 @@ final class AppModel {
     var recorderTarget: RecorderTarget?
     var statusNote: String?
 
-    var isStandby: Bool {
-        isRemoteMicRunning || isTakeoverPending
-    }
-
     var isDimmed: Bool {
-        !isConnected || isPaused || isStandby
+        !isConnected || isPaused
     }
 
     var canInjectEvents: Bool {
@@ -515,13 +534,18 @@ final class AppModel {
         batteryLevel.map { "\($0)%" } ?? "--"
     }
 
+    var batterySymbolName: String {
+        guard let level = batteryLevel else { return "battery.0percent" }
+        switch level {
+        case 88...100: return "battery.100percent"
+        case 63..<88: return "battery.75percent"
+        case 38..<63: return "battery.50percent"
+        case 13..<38: return "battery.25percent"
+        default: return "battery.0percent"
+        }
+    }
+
     var connectionSummary: String {
-        if isRemoteMicRunning {
-            return "待机中（无线麦运行中）"
-        }
-        if isTakeoverPending {
-            return "正在接管…"
-        }
         if isPaused {
             return isConnected ? "已暂停" : "已暂停（未连接）"
         }
