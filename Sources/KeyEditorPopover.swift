@@ -230,47 +230,35 @@ struct KeyFocusEditorCard: View {
         let isRecordingDouble = (model.recorderTarget == RecorderTarget(key: key, slot: .double))
         let isRecordingAny = model.isRecordingShortcut
 
-        return GlassEffectContainer(spacing: 14) {
-            VStack(alignment: .leading, spacing: 16) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("单按")
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(.secondary)
-                        .padding(.leading, 4)
-
-                    if isRecordingSingle {
-                        ShortcutRecorderInlineView {
-                            controller.cancelShortcutRecording()
-                        }
-                    } else {
-                        pickerPill(
-                            title: binding.single.displayTitle(isDoubleSlot: false),
-                            isEmpty: binding.single == .none,
-                            isEnabled: !isRecordingAny
-                        ) {
-                            controller.toggleActionDropdown(for: key, slot: .single)
-                        }
+        return GlassEffectContainer(spacing: 10) {
+            VStack(alignment: .leading, spacing: 10) {
+                if isRecordingSingle {
+                    ShortcutRecorderInlineView {
+                        controller.cancelShortcutRecording()
+                    }
+                } else {
+                    pickerPill(
+                        slotLabel: "单按",
+                        title: binding.single.displayTitle(isDoubleSlot: false),
+                        isEmpty: binding.single == .none,
+                        isEnabled: !isRecordingAny
+                    ) {
+                        controller.toggleActionDropdown(for: key, slot: .single)
                     }
                 }
 
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("双击")
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(.secondary)
-                        .padding(.leading, 4)
-
-                    if isRecordingDouble {
-                        ShortcutRecorderInlineView {
-                            controller.cancelShortcutRecording()
-                        }
-                    } else {
-                        pickerPill(
-                            title: binding.double.displayTitle(isDoubleSlot: true),
-                            isEmpty: binding.double == .none,
-                            isEnabled: !binding.isFn && !isRecordingAny
-                        ) {
-                            controller.toggleActionDropdown(for: key, slot: .double)
-                        }
+                if isRecordingDouble {
+                    ShortcutRecorderInlineView {
+                        controller.cancelShortcutRecording()
+                    }
+                } else {
+                    pickerPill(
+                        slotLabel: "双击",
+                        title: binding.double.displayTitle(isDoubleSlot: true),
+                        isEmpty: binding.double == .none,
+                        isEnabled: !binding.isFn && !isRecordingAny
+                    ) {
+                        controller.toggleActionDropdown(for: key, slot: .double)
                     }
                 }
             }
@@ -407,28 +395,35 @@ struct KeyFocusEditorCard: View {
     }
 
     private func pickerPill(
+        slotLabel: String,
         title: String,
         isEmpty: Bool,
         isEnabled: Bool,
         action: @escaping () -> Void
     ) -> some View {
         HStack(spacing: 6) {
+            Text(slotLabel)
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(.secondary)
+
+            Spacer(minLength: 4)
+
             Text(title)
                 .font(.system(size: 12.5, weight: .medium))
                 .foregroundStyle(isEmpty ? .secondary : .primary)
                 .lineLimit(1)
                 .truncationMode(.tail)
-            Spacer(minLength: 4)
+
             Image(systemName: "chevron.up.chevron.down")
                 .font(.system(size: 9.5, weight: .semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.tertiary)
         }
         .padding(.horizontal, 12)
         .frame(maxWidth: .infinity)
-        .frame(height: 34)
-        .glassEffect(.regular, in: .rect(cornerRadius: 11, style: .continuous))
+        .frame(height: 36)
+        .glassEffect(.regular, in: .rect(cornerRadius: 12, style: .continuous))
         .overlay {
-            FirstClickHitButton(cornerRadius: 11, isEnabled: isEnabled, hoverAlpha: 0.07, action: action)
+            FirstClickHitButton(cornerRadius: 12, isEnabled: isEnabled, hoverAlpha: 0.07, action: action)
         }
         .opacity(isEnabled ? 1.0 : 0.42)
     }

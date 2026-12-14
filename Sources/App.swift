@@ -7,6 +7,13 @@ import Observation
 import QuartzCore
 import ServiceManagement
 
+// MARK: - Borderless Transparent Floating Window (Zero Chrome, Full Keyboard Input)
+
+final class FloatingRemoteWindow: NSWindow {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { true }
+}
+
 // MARK: - Coordinator Controller
 
 final class AppController: NSObject, NSWindowDelegate {
@@ -27,6 +34,7 @@ final class AppController: NSObject, NSWindowDelegate {
     private var mainWindow: NSWindow?
     private var hostingController: NSHostingController<AnyView>?
     private var hasPositionedWindow = false
+    private var lastAutoHideTime: TimeInterval = 0
     private var preExpandOriginX: CGFloat?
     private var clampedExpandOriginX: CGFloat?
     private var appObservers: [NSObjectProtocol] = []
@@ -209,12 +217,24 @@ final class AppController: NSObject, NSWindowDelegate {
     }
 
     func toggleMainWindow() {
-        if let window = mainWindow, window.isVisible, NSApp.isActive, window.isKeyWindow {
-            window.orderOut(nil)
-            clearWindowTransientState()
-        } else {
-            showMainWindow()
+        if let window = mainWindow, window.isVisible {
+            hideMainWindow(autoHidden: false)
+            return
         }
+        // 避免点击菜单栏图标瞬间刚触发 windowDidResignKey 自动隐藏后又立刻弹回
+        if ProcessInfo.processInfo.systemUptime - lastAutoHideTime < 0.25 {
+            return
+        }
+        showMainWindow()
+    }
+
+    func hideMainWindow(autoHidden: Bool) {
+        guard let window = mainWindow, window.isVisible else { return }
+        if autoHidden {
+            lastAutoHideTime = ProcessInfo.processInfo.systemUptime
+        }
+        window.orderOut(nil)
+        clearWindowTransientState()
     }
 
     func showMainWindow() {
@@ -222,11 +242,29 @@ final class AppController: NSObject, NSWindowDelegate {
         onMenuOrWindowOpened()
         syncWindowSize(animated: false)
         if !hasPositionedWindow {
-            window.center()
+            positionWindowNearStatusItem(window)
             hasPositionedWindow = true
         }
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
+    }
+
+    private func positionWindowNearStatusItem(_ window: NSWindow) {
+        let size = window.frame.size
+        if let button = statusItem?.button,
+           let buttonWindow = button.window {
+            let buttonRectInWindow = button.convert(button.bounds, to: nil)
+            let buttonScreenRect = buttonWindow.convertToScreen(buttonRectInWindow)
+            let screen = buttonWindow.screen ?? NSScreen.main
+            let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+
+            var originX = buttonScreenRect.midX - size.width / 2
+            originX = max(visible.minX + 12, min(originX, visible.maxX - 12 - size.width))
+            let originY = max(visible.minY + 12, visible.maxY - size.height - 6)
+            window.setFrameOrigin(NSPoint(x: originX, y: originY))
+            return
+        }
+        window.center()
     }
 
     private func ensureMainWindow() -> NSWindow {
@@ -234,37 +272,29 @@ final class AppController: NSObject, NSWindowDelegate {
             return existing
         }
 
-        let rootView = AnyView(
-            SettingsView(controller: self)
-                .background(.ultraThinMaterial)
-        )
+        let rootView = AnyView(SettingsView(controller: self))
         let hosting = NSHostingController(rootView: rootView)
         hosting.safeAreaRegions = []
         hosting.sizingOptions = []
+        hosting.view.wantsLayer = true
+        hosting.view.layer?.backgroundColor = NSColor.clear.cgColor
 
         let initialSize = NSSize(width: RemoteLayout.overviewWidth, height: RemoteLayout.panelHeight)
-        let window = NSWindow(
+        let window = FloatingRemoteWindow(
             contentRect: NSRect(origin: .zero, size: initialSize),
-            styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
+            styleMask: [.borderless],
             backing: .buffered,
             defer: false
         )
         window.contentViewController = hosting
-        // setting contentViewController resets window size to hosting.view's initial 0x0 frame;
-        // explicitly restore exact portrait overview size afterwards
         window.setContentSize(initialSize)
-        window.title = "MIC"
-        window.titlebarAppearsTransparent = true
-        window.titleVisibility = .hidden
-        window.titlebarSeparatorStyle = .none
-        let toolbar = NSToolbar(identifier: "com.local.MIC.UnifiedHeader")
-        window.toolbar = toolbar
-        window.toolbarStyle = .unified
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        window.hasShadow = false
+        window.level = .floating
+        window.collectionBehavior = [.moveToActiveSpace, .transient]
         window.isMovableByWindowBackground = true
         window.isReleasedWhenClosed = false
-        window.backgroundColor = .clear
-        window.isOpaque = false
-        window.standardWindowButton(.zoomButton)?.isEnabled = false
         window.delegate = self
 
         hostingController = hosting
@@ -328,6 +358,10 @@ final class AppController: NSObject, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         clearWindowTransientState()
+    }
+
+    func windowDidResignKey(_ notification: Notification) {
+        hideMainWindow(autoHidden: true)
     }
 
     // MARK: - User Actions
@@ -429,6 +463,8 @@ final class AppController: NSObject, NSWindowDelegate {
             ui.showResetAllConfirmation = false
         } else if ui.showPermissionSheet {
             dismissPermissionSheet()
+        } else {
+            hideMainWindow(autoHidden: false)
         }
     }
 
@@ -703,7 +739,14 @@ final class AppController: NSObject, NSWindowDelegate {
             controller.refreshPermissionsAndSync()
             controller.refreshLaunchAtLoginState()
         }
-        appObservers = [activeObs]
+        let resignObs = nc.addObserver(
+            forName: NSApplication.didResignActiveNotification,
+            object: nil,
+            queue: .main
+        ) { _ in
+            AppController.shared.hideMainWindow(autoHidden: true)
+        }
+        appObservers = [activeObs, resignObs]
     }
 
     private func refreshPermissions() {

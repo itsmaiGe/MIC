@@ -120,10 +120,10 @@ struct ShortcutRecorderInlineView: View {
         .padding(.leading, 12)
         .padding(.trailing, 6)
         .frame(maxWidth: .infinity)
-        .frame(height: 34)
-        .glassEffect(.regular, in: .rect(cornerRadius: 11, style: .continuous))
+        .frame(height: 36)
+        .glassEffect(.regular, in: .rect(cornerRadius: 12, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .strokeBorder(Color.primary.opacity(0.32), lineWidth: 0.9)
         )
     }
