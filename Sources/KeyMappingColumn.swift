@@ -1,35 +1,46 @@
 import SwiftUI
 
 struct KeyMappingColumn: View {
+    @Environment(\.colorScheme) private var colorScheme
+
     let side: MappingSide
     let controller: AppController
 
     var body: some View {
         let groups = RemoteLayout.groups(for: side)
-        GlassEffectContainer(spacing: 8) {
-            ZStack(alignment: .topLeading) {
-                ForEach(groups) { group in
-                    groupCard(group)
-                        .offset(x: 0, y: RemoteLayout.remoteTopY + group.topY)
-                }
+        ZStack(alignment: .topLeading) {
+            ForEach(groups) { group in
+                groupCard(group)
+                    .offset(x: 0, y: RemoteLayout.remoteTopY + group.topY)
             }
-            .frame(width: RemoteLayout.columnWidth, height: RemoteLayout.stageHeight, alignment: .topLeading)
         }
+        .frame(width: RemoteLayout.columnWidth, height: RemoteLayout.stageHeight, alignment: .topLeading)
     }
 
     private func groupCard(_ group: MappingGroup) -> some View {
-        VStack(spacing: 0) {
+        let shape = RoundedRectangle(cornerRadius: RemoteLayout.cardCornerRadius, style: .continuous)
+        return VStack(spacing: 0) {
             ForEach(Array(group.keys.enumerated()), id: \.element.id) { idx, key in
-                if idx > 0 {
-                    Divider()
-                        .opacity(0.14)
-                        .padding(.horizontal, 10)
-                }
+                let isLast = (idx == group.keys.count - 1)
                 keyRow(key)
+                    .overlay(alignment: .bottom) {
+                        if !isLast {
+                            Rectangle()
+                                .fill(Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.08))
+                                .frame(height: 0.5)
+                                .padding(.horizontal, 10)
+                        }
+                    }
             }
         }
         .frame(width: RemoteLayout.columnWidth)
-        .glassEffect(.regular, in: .rect(cornerRadius: RemoteLayout.cardCornerRadius, style: .continuous))
+        .background(
+            shape.fill(Color.primary.opacity(colorScheme == .dark ? 0.065 : 0.045))
+        )
+        .overlay(
+            shape.strokeBorder(Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.09), lineWidth: 0.5)
+        )
+        .clipShape(shape)
     }
 
     private func keyRow(_ key: RemoteKey) -> some View {
@@ -40,19 +51,22 @@ struct KeyMappingColumn: View {
         let isSelected = (ui.editingKey == key)
         let isHovered = (ui.hoveredKey == key)
 
+        let fullTooltip: String = {
+            if let sec = binding.secondarySummary {
+                return "\(key.displayName)：\(binding.single.displayTitle())（\(sec)）"
+            }
+            return "\(key.displayName)：\(binding.single.displayTitle())"
+        }()
+
         return Button {
             controller.toggleEditing(for: key)
         } label: {
             HStack(spacing: 8) {
                 if side == .left {
-                    // Right-aligned strict grid facing the remote:
-                    // [Action & Secondary Badges]  [42pt Key Name]  [18pt Icon]
                     actionBadges(binding: binding, alignTrailing: true)
                     keyNameLabel(key: key, alignment: .trailing)
                     keyIcon(key: key, active: isPressed || isSelected)
                 } else {
-                    // Left-aligned strict grid facing the remote:
-                    // [18pt Icon]  [42pt Key Name]  [Action & Secondary Badges]
                     keyIcon(key: key, active: isPressed || isSelected)
                     keyNameLabel(key: key, alignment: .leading)
                     actionBadges(binding: binding, alignTrailing: false)
@@ -61,13 +75,14 @@ struct KeyMappingColumn: View {
             .padding(.horizontal, 10)
             .frame(width: RemoteLayout.columnWidth, height: RemoteLayout.rowHeight)
             .background(
-                RoundedRectangle(cornerRadius: RemoteLayout.innerCornerRadius, style: .continuous)
+                RoundedRectangle(cornerRadius: RemoteLayout.rowHighlightRadius, style: .continuous)
                     .fill(rowHighlightColor(pressed: isPressed, selected: isSelected, hovered: isHovered))
                     .padding(3)
             )
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .help(fullTooltip)
         .onHover { inside in
             if inside {
                 ui.hoveredKey = key
@@ -75,9 +90,9 @@ struct KeyMappingColumn: View {
                 ui.hoveredKey = nil
             }
         }
-        .animation(.easeOut(duration: isPressed ? 0.1 : 0.24), value: isPressed)
-        .animation(.easeOut(duration: 0.14), value: isSelected)
-        .animation(.easeOut(duration: 0.12), value: isHovered)
+        .animation(.easeOut(duration: isPressed ? 0.1 : 0.22), value: isPressed)
+        .animation(.easeOut(duration: 0.12), value: isSelected)
+        .animation(.easeOut(duration: 0.1), value: isHovered)
     }
 
     private func keyNameLabel(key: RemoteKey, alignment: Alignment) -> some View {
@@ -110,7 +125,8 @@ struct KeyMappingColumn: View {
             .font(.system(size: 12, weight: .medium, design: .rounded))
             .foregroundStyle(isEmpty ? .secondary : .primary)
             .lineLimit(1)
-            .fixedSize(horizontal: true, vertical: false)
+            .truncationMode(.tail)
+            .layoutPriority(2)
             .padding(.horizontal, 7)
             .padding(.vertical, 3)
             .background(
@@ -126,7 +142,8 @@ struct KeyMappingColumn: View {
                 .font(.system(size: 10.5, weight: .medium))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
+                .truncationMode(.tail)
+                .layoutPriority(1)
                 .padding(.horizontal, 6)
                 .padding(.vertical, 2)
                 .background(
@@ -138,7 +155,7 @@ struct KeyMappingColumn: View {
 
     private func compactPrimaryTitle(for action: KeyAction) -> String {
         switch action {
-        case .rightClick(.contextKey): return "右键 · 选中"
+        case .rightClick(.contextKey): return "菜单键"
         case .rightClick(.mouseCursor): return "右键 · 鼠标"
         case .none: return "无"
         default: return action.displayTitle()
@@ -154,7 +171,7 @@ struct KeyMappingColumn: View {
 
     private func rowHighlightColor(pressed: Bool, selected: Bool, hovered: Bool) -> Color {
         if pressed { return Color.accentColor.opacity(0.24) }
-        if selected { return Color.accentColor.opacity(0.16) }
+        if selected { return Color.accentColor.opacity(0.15) }
         if hovered { return Color.primary.opacity(0.06) }
         return .clear
     }

@@ -2,12 +2,14 @@
 set -euo pipefail
 
 SCRIPT_DIR="${0:A:h}"
-BUILD_DIR="${MIC_BUILD_DIR:-/tmp/mic-build}"
+BUILD_DIR="$(mktemp -d /tmp/mic-build.XXXXXX)"
+trap 'rm -rf "$BUILD_DIR"' EXIT
+
 STAGE_APP="$BUILD_DIR/MIC.app"
 INSTALL_DIR="$HOME/Applications"
 INSTALL_APP="$INSTALL_DIR/MIC.app"
+STAGING_INSTALL="$INSTALL_DIR/.MIC.app.new.$$"
 
-rm -rf "$STAGE_APP"
 mkdir -p "$STAGE_APP/Contents/MacOS"
 
 cat <<'PLIST' > "$STAGE_APP/Contents/Info.plist"
@@ -30,11 +32,11 @@ cat <<'PLIST' > "$STAGE_APP/Contents/Info.plist"
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.2.0</string>
+    <string>0.3.0</string>
     <key>CFBundleVersion</key>
-    <string>2</string>
+    <string>3</string>
     <key>LSMinimumSystemVersion</key>
-    <string>26.0</string>
+    <string>27.0</string>
     <key>LSUIElement</key>
     <true/>
     <key>NSBluetoothAlwaysUsageDescription</key>
@@ -69,12 +71,24 @@ swiftc -swift-version 5 -O -parse-as-library \
     "${SWIFT_FILES[@]}" \
     -o "$STAGE_APP/Contents/MacOS/MIC"
 
-codesign --force --deep --sign - -r='designated => identifier "com.local.MIC"' "$STAGE_APP"
-codesign --verify --deep --strict --verbose=2 "$STAGE_APP"
+codesign --force --sign - "$STAGE_APP"
+codesign --verify --strict --verbose=2 "$STAGE_APP"
 
 mkdir -p "$INSTALL_DIR"
+rm -rf "$STAGING_INSTALL"
+ditto "$STAGE_APP" "$STAGING_INSTALL"
+codesign --verify --strict "$STAGING_INSTALL"
+
+if pgrep -x MIC >/dev/null 2>&1; then
+    pkill -x MIC || true
+    sleep 0.4
+fi
+
 rm -rf "$INSTALL_APP"
-ditto "$STAGE_APP" "$INSTALL_APP"
-codesign --verify --deep --strict "$INSTALL_APP"
+mv "$STAGING_INSTALL" "$INSTALL_APP"
+codesign --verify --strict "$INSTALL_APP"
+
+# 清理旧版遗留固定临时目录（若有），避免系统中存在重复 Bundle ID 副本
+rm -rf /tmp/mic-build
 
 echo "已编译、临时签名并安装: $INSTALL_APP"

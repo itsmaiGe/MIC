@@ -3,8 +3,13 @@ import Foundation
 final class GestureEngine {
     var onAction: ((KeyAction) -> Void)?
 
+    private struct PendingSingle {
+        let work: DispatchWorkItem
+        let deadlineNs: UInt64
+    }
+
     private var heldKeys: Set<RemoteKey> = []
-    private var pendingDoubleClick: [RemoteKey: DispatchWorkItem] = [:]
+    private var pendingDoubleClick: [RemoteKey: PendingSingle] = [:]
     private var repeatDelayItems: [RemoteKey: DispatchWorkItem] = [:]
     private var repeatTimers: [RemoteKey: DispatchSourceTimer] = [:]
 
@@ -22,7 +27,6 @@ final class GestureEngine {
         }
 
         let binding = config.binding(for: key)
-        // 选 Fn 的键由系统层 UserKeyMapping 直接处理，不走手势状态机
         if binding.single == .fn {
             return
         }
@@ -35,7 +39,7 @@ final class GestureEngine {
     }
 
     func cancelAll() {
-        for item in pendingDoubleClick.values { item.cancel() }
+        for item in pendingDoubleClick.values { item.work.cancel() }
         pendingDoubleClick.removeAll()
         for item in repeatDelayItems.values { item.cancel() }
         repeatDelayItems.removeAll()
@@ -49,7 +53,6 @@ final class GestureEngine {
         cancelRepeat(for: key)
 
         if binding.double == .none {
-            // 无双击：按下即发（零延迟）
             fire(binding.single)
             if binding.repeatOnHold && binding.single != .none {
                 scheduleRepeat(
@@ -62,21 +65,33 @@ final class GestureEngine {
             return
         }
 
-        // 有双击：若处于首击等待窗口内，则直接触发双击
+        let nowNs = DispatchTime.now().uptimeNanoseconds
+
+        // 按单调时钟截止时间判断是否仍在双击窗口内，避免主线程卡顿时误判
         if let pending = pendingDoubleClick.removeValue(forKey: key) {
-            pending.cancel()
-            fire(binding.double)
-            return
+            pending.work.cancel()
+            if nowNs <= pending.deadlineNs {
+                fire(binding.double)
+                return
+            } else {
+                // 已超窗口，先补发上次单按再开启本次首击
+                fire(binding.single)
+            }
         }
 
-        // 首击按下：从首击按下起等待 doubleClickMs
         let waitMs = max(80, timing.doubleClickMs)
+        let deadlineNs = nowNs &+ UInt64(waitMs) * 1_000_000
+
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
+            guard let entry = self.pendingDoubleClick[key], entry.deadlineNs == deadlineNs else { return }
             self.pendingDoubleClick.removeValue(forKey: key)
             self.fire(binding.single)
+
             if self.heldKeys.contains(key) && binding.repeatOnHold && binding.single != .none {
-                let remainingDelay = max(0, timing.repeatDelayMs - waitMs)
+                // 确保首次连发晚于双击结算至少一个 interval，不会在同一时刻连发两次
+                let firstRepeatAtMs = max(timing.repeatDelayMs, waitMs + timing.repeatIntervalMs)
+                let remainingDelay = max(timing.repeatIntervalMs, firstRepeatAtMs - waitMs)
                 self.scheduleRepeat(
                     for: key,
                     action: binding.single,
@@ -85,7 +100,7 @@ final class GestureEngine {
                 )
             }
         }
-        pendingDoubleClick[key] = work
+        pendingDoubleClick[key] = PendingSingle(work: work, deadlineNs: deadlineNs)
         DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(waitMs), execute: work)
     }
 
@@ -96,8 +111,8 @@ final class GestureEngine {
 
     private func scheduleRepeat(for key: RemoteKey, action: KeyAction, initialDelayMs: Int, intervalMs: Int) {
         cancelRepeat(for: key)
-        let delay = max(0, initialDelayMs)
-        let interval = max(20, intervalMs)
+        let delay = max(40, initialDelayMs)
+        let interval = max(40, intervalMs)
 
         let startRepeat = DispatchWorkItem { [weak self] in
             guard let self, self.heldKeys.contains(key) else { return }

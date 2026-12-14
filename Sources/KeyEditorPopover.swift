@@ -10,9 +10,9 @@ struct KeyEditorBar: View {
         let isDefault = (binding == AppConfig.defaultBinding(for: key))
         let isRecordingSingle = (model.recorderTarget == RecorderTarget(key: key, slot: .single))
         let isRecordingDouble = (model.recorderTarget == RecorderTarget(key: key, slot: .double))
+        let isRecordingAny = model.isRecordingShortcut
 
         VStack(alignment: .leading, spacing: 10) {
-            // Header line
             HStack(spacing: 8) {
                 Image(systemName: RemoteLayout.symbolName(for: key))
                     .font(.system(size: 12, weight: .semibold))
@@ -26,7 +26,7 @@ struct KeyEditorBar: View {
                     .fixedSize(horizontal: true, vertical: false)
 
                 if binding.isFn {
-                    Text("Fn 由系统直接处理，按住说话零延迟")
+                    Text("Fn 由系统直接处理")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -44,8 +44,8 @@ struct KeyEditorBar: View {
                 }
                 .buttonStyle(.plain)
                 .font(.caption)
-                .foregroundStyle(isDefault ? Color.secondary.opacity(0.5) : Color.accentColor)
-                .disabled(isDefault)
+                .foregroundStyle(isDefault || isRecordingAny ? Color.secondary.opacity(0.5) : Color.accentColor)
+                .disabled(isDefault || isRecordingAny)
 
                 Button {
                     controller.closeEditor()
@@ -54,13 +54,12 @@ struct KeyEditorBar: View {
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(.secondary)
                         .frame(width: 22, height: 22)
-                        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                 }
                 .buttonStyle(.plain)
                 .help("关闭编辑")
             }
 
-            // Controls line: Single | Double | Repeat
             HStack(spacing: 14) {
                 HStack(spacing: 6) {
                     Text("单按")
@@ -85,6 +84,7 @@ struct KeyEditorBar: View {
                             }
                         )
                         .frame(width: 196)
+                        .disabled(isRecordingAny)
                     }
                 }
 
@@ -111,7 +111,7 @@ struct KeyEditorBar: View {
                             }
                         )
                         .frame(width: 196)
-                        .disabled(binding.isFn)
+                        .disabled(binding.isFn || isRecordingAny)
                         .opacity(binding.isFn ? 0.45 : 1.0)
                     }
                 }
@@ -128,8 +128,8 @@ struct KeyEditorBar: View {
                 .toggleStyle(.switch)
                 .controlSize(.small)
                 .fixedSize()
-                .disabled(binding.isFn)
-                .opacity(binding.isFn ? 0.45 : 1.0)
+                .disabled(!binding.canRepeat || isRecordingAny)
+                .opacity(binding.canRepeat ? 1.0 : 0.45)
             }
         }
         .padding(.horizontal, 14)

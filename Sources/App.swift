@@ -24,20 +24,31 @@ final class AppController: NSObject, NSWindowDelegate {
 
     private var statusItem: NSStatusItem?
     private var mainWindow: NSWindow?
+    private var hostingController: NSHostingController<AnyView>?
     private var hasPositionedWindow = false
     private var appObservers: [NSObjectProtocol] = []
+    private var permissionPollTimer: Timer?
+    private var activeMappingGeneration: UInt64 = 0
     private var didStart = false
 
     func startIfNeeded() {
         guard !didStart else { return }
         didStart = true
 
-        model.config = configStore.loadOrCreate()
+        let (loadedConfig, loadErr) = configStore.loadOrCreate()
+        model.config = loadedConfig
+        model.configError = loadErr
+
         configStore.onExternalReload = { [weak self] newConfig in
             guard let self else { return }
             self.model.config = newConfig
             self.gesture.cancelAll()
+            self.injector.invalidatePending()
             self.syncKeyMappingIfNeeded()
+        }
+        configStore.onError = { [weak self] err in
+            self?.model.configError = err
+            self?.syncWindowHeight()
         }
         configStore.startWatching()
 
@@ -50,8 +61,18 @@ final class AppController: NSObject, NSWindowDelegate {
         }
         battery.onAuthorizationUpdate = { [weak self] auth in
             self?.model.bluetoothAuth = auth
+            self?.syncWindowHeight()
         }
 
+        hidRemote.onOpenStateChange = { [weak self] isOpen, err in
+            guard let self else { return }
+            self.model.hidReady = isOpen
+            self.model.hidError = err
+            if !isOpen {
+                self.model.mappingState = .permissionMissing
+            }
+            self.syncWindowHeight()
+        }
         hidRemote.onConnectionChange = { [weak self] connected, uuid in
             self?.handleHIDConnection(connected: connected, uuid: uuid)
         }
@@ -65,21 +86,28 @@ final class AppController: NSObject, NSWindowDelegate {
         setupStatusItem()
         observeStatusItemAppearance()
 
-        hidRemote.start()
+        _ = hidRemote.start()
     }
 
     func shutdown() {
+        stopPermissionPolling()
         recorder.stop()
         gesture.cancelAll()
+        injector.invalidatePending()
         configStore.stopWatching()
         battery.stop(clearValue: false)
         hidRemote.stop()
-        keyMapper.clearSync()
+        keyMapper.clearSync(timeoutSeconds: 2.0)
 
         if let item = statusItem {
             NSStatusBar.system.removeStatusItem(item)
             statusItem = nil
         }
+
+        mainWindow?.delegate = nil
+        mainWindow?.orderOut(nil)
+        mainWindow = nil
+        hostingController = nil
 
         let nc = NotificationCenter.default
         for obs in appObservers { nc.removeObserver(obs) }
@@ -106,11 +134,11 @@ final class AppController: NSObject, NSWindowDelegate {
             _ = model.isLowBattery
             _ = model.batteryLevel
             _ = model.menuStatusLine
-        } onChange: { [weak self] in
+        } onChange: {
             DispatchQueue.main.async {
-                guard let self else { return }
-                self.updateStatusItemButton()
-                self.observeStatusItemAppearance()
+                let controller = AppController.shared
+                controller.updateStatusItemButton()
+                controller.observeStatusItemAppearance()
             }
         }
     }
@@ -142,6 +170,8 @@ final class AppController: NSObject, NSWindowDelegate {
     }
 
     private func showStatusContextMenu(from button: NSStatusBarButton) {
+        refreshPermissionsAndSync()
+
         let menu = NSMenu()
         let statusEntry = NSMenuItem(title: model.menuStatusLine, action: nil, keyEquivalent: "")
         statusEntry.isEnabled = false
@@ -192,6 +222,8 @@ final class AppController: NSObject, NSWindowDelegate {
     func showMainWindow() {
         let window = ensureMainWindow()
         onMenuOrWindowOpened()
+        alignHeaderToTrafficLights(in: window)
+        syncWindowHeight(animated: false)
         if !hasPositionedWindow {
             window.center()
             hasPositionedWindow = true
@@ -205,16 +237,23 @@ final class AppController: NSObject, NSWindowDelegate {
             return existing
         }
 
-        let rootView = SettingsView(controller: self)
-            .background(.thinMaterial)
-            .ignoresSafeArea(.container, edges: .top)
-
+        let rootView = AnyView(
+            SettingsView(controller: self)
+                .background(.thinMaterial)
+        )
         let hosting = NSHostingController(rootView: rootView)
-        hosting.sizingOptions = [.preferredContentSize]
+        // 禁用系统安全区自动加高，由本控制器按红绿灯真实中心线精确对齐顶栏
+        hosting.safeAreaRegions = []
+        hosting.sizingOptions = []
 
-        let window = NSWindow(contentViewController: hosting)
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: RemoteLayout.panelWidth, height: 438),
+            styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
+            backing: .buffered,
+            defer: false
+        )
+        window.contentViewController = hosting
         window.title = "MIC"
-        window.styleMask = [.titled, .closable, .miniaturizable, .fullSizeContentView]
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
         window.isMovableByWindowBackground = true
@@ -224,8 +263,68 @@ final class AppController: NSObject, NSWindowDelegate {
         window.standardWindowButton(.zoomButton)?.isEnabled = false
         window.delegate = self
 
+        hostingController = hosting
         mainWindow = window
+        alignHeaderToTrafficLights(in: window)
+        syncWindowHeight(animated: false)
         return window
+    }
+
+    private func alignHeaderToTrafficLights(in window: NSWindow) {
+        guard let closeBtn = window.standardWindowButton(.closeButton),
+              let zoomBtn = window.standardWindowButton(.zoomButton),
+              let contentView = window.contentView else {
+            return
+        }
+        let closeRect = contentView.convert(closeBtn.bounds, from: closeBtn)
+        let zoomRect = contentView.convert(zoomBtn.bounds, from: zoomBtn)
+        let centerYFromTop: CGFloat = contentView.isFlipped
+            ? closeRect.midY
+            : (contentView.bounds.height - closeRect.midY)
+        if centerYFromTop > 0 && centerYFromTop < 60 {
+            let topPad = max(0, (centerYFromTop - RemoteLayout.headerHeight / 2).rounded())
+            if abs(ui.headerTopPadding - topPad) > 0.25 {
+                ui.headerTopPadding = topPad
+            }
+        }
+        let leading = max(76, ceil(zoomRect.maxX + 15))
+        if abs(ui.headerLeadingInset - leading) > 0.5 {
+            ui.headerLeadingInset = leading
+        }
+    }
+
+    /// 显式管理窗口高度：保持窗口顶边固定，向下平滑增减，且不超出屏幕可见区
+    func syncWindowHeight(animated: Bool = false) {
+        DispatchQueue.main.async {
+            guard let window = self.mainWindow, let hosting = self.hostingController else { return }
+            self.alignHeaderToTrafficLights(in: window)
+            let measured = hosting.sizeThatFits(in: CGSize(width: RemoteLayout.panelWidth, height: 1200))
+            let targetWidth = RemoteLayout.panelWidth
+            let targetHeight = max(420, ceil(measured.height))
+
+            let oldFrame = window.frame
+            if abs(oldFrame.size.width - targetWidth) < 1 && abs(oldFrame.size.height - targetHeight) < 1 {
+                return
+            }
+
+            var newFrame = NSRect(
+                x: oldFrame.origin.x,
+                y: oldFrame.maxY - targetHeight,
+                width: targetWidth,
+                height: targetHeight
+            )
+            if let screen = window.screen ?? NSScreen.main {
+                let visible = screen.visibleFrame
+                if newFrame.minY < visible.minY {
+                    newFrame.origin.y = visible.minY
+                }
+                if newFrame.maxY > visible.maxY {
+                    newFrame.origin.y = visible.maxY - newFrame.height
+                }
+            }
+            window.setFrame(newFrame, display: true, animate: animated)
+            self.alignHeaderToTrafficLights(in: window)
+        }
     }
 
     func windowWillClose(_ notification: Notification) {
@@ -241,11 +340,13 @@ final class AppController: NSObject, NSWindowDelegate {
     func togglePause() {
         model.isPaused.toggle()
         gesture.cancelAll()
+        injector.invalidatePending()
         cancelShortcutRecording()
 
         if model.isPaused {
+            model.mappingState = .paused
             battery.stop(clearValue: false)
-            keyMapper.clearAsync()
+            activeMappingGeneration = keyMapper.clearAsync()
         } else {
             if model.isConnected {
                 battery.start(deviceUUID: model.deviceUUID)
@@ -261,15 +362,18 @@ final class AppController: NSObject, NSWindowDelegate {
             cancelShortcutRecording()
             ui.showResetAllConfirmation = false
             ui.editingKey = key
+            syncWindowHeight()
         }
     }
 
     func closeEditor() {
         cancelShortcutRecording()
         ui.editingKey = nil
+        syncWindowHeight()
     }
 
     func clearWindowTransientState() {
+        stopPermissionPolling()
         cancelShortcutRecording()
         ui.resetTransient()
     }
@@ -306,6 +410,7 @@ final class AppController: NSObject, NSWindowDelegate {
         cancelShortcutRecording()
         ui.showResetAllConfirmation = false
         applyUpdatedConfig(.defaults)
+        syncWindowHeight()
     }
 
     func revealConfigFile() {
@@ -314,11 +419,13 @@ final class AppController: NSObject, NSWindowDelegate {
 
     func startShortcutRecording(for key: RemoteKey, slot: BindingSlot) {
         gesture.cancelAll()
+        injector.invalidatePending()
         NSApp.activate(ignoringOtherApps: true)
         mainWindow?.makeKeyAndOrderFront(nil)
         let target = RecorderTarget(key: key, slot: slot)
         model.recorderTarget = target
         recorder.start(
+            targetWindow: mainWindow,
             onCapture: { [weak self] spec in
                 guard let self else { return }
                 self.model.recorderTarget = nil
@@ -342,45 +449,83 @@ final class AppController: NSObject, NSWindowDelegate {
             } else {
                 try SMAppService.mainApp.unregister()
             }
+            model.statusNote = nil
         } catch {
             model.statusNote = "开机自启设置失败：\(error.localizedDescription)"
         }
         refreshLaunchAtLoginState()
+        syncWindowHeight()
     }
 
     func onMenuOrWindowOpened() {
         refreshPermissionsAndSync()
         refreshLaunchAtLoginState()
         battery.refreshIfStale()
+        updatePermissionPollingState()
+    }
+
+    func retryMappingSync() {
+        syncKeyMappingIfNeeded()
     }
 
     func refreshPermissionsAndSync() {
-        let prevInputMonitoring = model.hasInputMonitoring
-        let prevCanInject = model.canInjectEvents
+        let prevListen = model.inputMonitoringState
+        let prevPost = model.hasPostEventAccess
+        let prevAX = model.hasAccessibility
+        let prevHIDReady = model.hidReady
+
         refreshPermissions()
         battery.refreshAuthorization()
-        if !prevInputMonitoring && model.hasInputMonitoring {
+
+        // 若此前 HID 打开失败，或输入监控刚恢复，重新打开 HID 监听
+        if model.hasInputMonitoring && (!hidRemote.isOpen || prevListen != .granted) {
             hidRemote.stop()
-            hidRemote.start()
+            _ = hidRemote.start()
+        } else if !model.hasInputMonitoring && prevListen == .granted {
+            hidRemote.stop()
+            model.hidReady = false
+            model.mappingState = .permissionMissing
+            gesture.cancelAll()
+            injector.invalidatePending()
         }
-        if prevCanInject != model.canInjectEvents {
+
+        if prevListen != model.inputMonitoringState
+            || prevPost != model.hasPostEventAccess
+            || prevAX != model.hasAccessibility
+            || prevHIDReady != model.hidReady {
             syncKeyMappingIfNeeded()
+            syncWindowHeight()
         }
+        updatePermissionPollingState()
     }
 
     func openInputMonitoringSettings() {
-        _ = IOHIDRequestAccess(kIOHIDRequestTypeListenEvent)
-        openSystemSettings("x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent")
+        if model.inputMonitoringState == .unknown {
+            _ = IOHIDRequestAccess(kIOHIDRequestTypeListenEvent)
+        }
+        openSystemSettings(
+            "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent",
+            fallbackHint: "请手动打开：系统设置 → 隐私与安全性 → 输入监控"
+        )
+        startPermissionPolling()
     }
 
     func openAccessibilitySettings() {
-        let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-        _ = AXIsProcessTrustedWithOptions(options)
-        openSystemSettings("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
+        // 主动请求 CGEvent 发送权限，并打开系统设置中的“设备控制和数据访问（辅助功能）”
+        _ = CGRequestPostEventAccess()
+        openSystemSettings(
+            "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
+            fallbackHint: "请手动打开：系统设置 → 隐私与安全性 → 设备控制和数据访问（辅助功能）"
+        )
+        startPermissionPolling()
     }
 
     func openBluetoothSettings() {
-        openSystemSettings("x-apple.systempreferences:com.apple.preference.security?Privacy_Bluetooth")
+        openSystemSettings(
+            "x-apple.systempreferences:com.apple.preference.security?Privacy_Bluetooth",
+            fallbackHint: "请手动打开：系统设置 → 隐私与安全性 → 蓝牙"
+        )
+        startPermissionPolling()
     }
 
     // MARK: - Internal Event Handling
@@ -388,8 +533,9 @@ final class AppController: NSObject, NSWindowDelegate {
     private func applyUpdatedConfig(_ config: AppConfig) {
         let normalized = config.normalized()
         model.config = normalized
-        configStore.save(normalized)
+        model.configError = configStore.save(normalized)
         gesture.cancelAll()
+        injector.invalidatePending()
         syncKeyMappingIfNeeded()
     }
 
@@ -398,7 +544,9 @@ final class AppController: NSObject, NSWindowDelegate {
         model.deviceUUID = uuid
         if !connected {
             model.pressedKeys.removeAll()
+            model.mappingState = .disconnected
             gesture.cancelAll()
+            injector.invalidatePending()
             battery.stop(clearValue: true)
             return
         }
@@ -416,30 +564,75 @@ final class AppController: NSObject, NSWindowDelegate {
             model.pressedKeys.remove(key)
         }
 
-        let shouldProcess = !model.isPaused
-            && !model.isRecordingShortcut
-            && model.canInjectEvents
-
         gesture.handleKeyEvent(
             key: key,
             isDown: isDown,
             config: model.config,
-            isEnabled: shouldProcess
+            isEnabled: model.canProcessRegularKeys
         )
     }
 
     private func syncKeyMappingIfNeeded() {
-        guard model.isConnected, !model.isPaused else { return }
-        keyMapper.applyAsync(config: model.config, canInjectEvents: model.canInjectEvents) { [weak self] ok, message in
-            guard let self else { return }
-            if !ok {
-                self.model.statusNote = message
-            } else if !self.model.canInjectEvents {
-                self.model.statusNote = "仅保留 Fn 映射（缺输入监控或辅助功能权限）"
-            } else {
-                self.model.statusNote = nil
-            }
+        guard model.isConnected else {
+            model.mappingState = .disconnected
+            return
         }
+        guard !model.isPaused else {
+            model.mappingState = .paused
+            return
+        }
+
+        let allowMaskAll = model.canInjectEvents && model.hidReady
+        model.mappingState = allowMaskAll ? .applying : .permissionMissing
+        if !allowMaskAll {
+            gesture.cancelAll()
+            injector.invalidatePending()
+        }
+
+        let gen = keyMapper.applyAsync(config: model.config, canInjectEvents: allowMaskAll) { gen, ok, message in
+            let controller = AppController.shared
+            guard gen == controller.activeMappingGeneration else { return }
+            guard controller.model.isConnected, !controller.model.isPaused else { return }
+            if ok {
+                controller.model.mappingState = allowMaskAll ? .active : .permissionMissing
+                controller.model.statusNote = nil
+            } else {
+                controller.model.mappingState = .failed(message ?? "按键映射写入失败")
+                controller.gesture.cancelAll()
+                controller.injector.invalidatePending()
+            }
+            controller.syncWindowHeight()
+        }
+        activeMappingGeneration = gen
+    }
+
+    // MARK: - Permission Polling (Only While Window Visible & Missing)
+
+    private func updatePermissionPollingState() {
+        let visible = mainWindow?.isVisible ?? false
+        if visible && model.shouldShowPermissionBanner {
+            startPermissionPolling()
+        } else {
+            stopPermissionPolling()
+        }
+    }
+
+    private func startPermissionPolling() {
+        guard permissionPollTimer == nil else { return }
+        permissionPollTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { _ in
+            let controller = AppController.shared
+            let visible = controller.mainWindow?.isVisible ?? false
+            guard visible && controller.model.shouldShowPermissionBanner else {
+                controller.stopPermissionPolling()
+                return
+            }
+            controller.refreshPermissionsAndSync()
+        }
+    }
+
+    private func stopPermissionPolling() {
+        permissionPollTimer?.invalidate()
+        permissionPollTimer = nil
     }
 
     // MARK: - System State Helpers
@@ -450,26 +643,44 @@ final class AppController: NSObject, NSWindowDelegate {
             forName: NSApplication.didBecomeActiveNotification,
             object: nil,
             queue: .main
-        ) { [weak self] _ in
-            self?.refreshPermissionsAndSync()
-            self?.refreshLaunchAtLoginState()
+        ) { _ in
+            let controller = AppController.shared
+            controller.refreshPermissionsAndSync()
+            controller.refreshLaunchAtLoginState()
         }
         appObservers = [activeObs]
     }
 
     private func refreshPermissions() {
+        switch IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) {
+        case kIOHIDAccessTypeGranted:
+            model.inputMonitoringState = .granted
+        case kIOHIDAccessTypeDenied:
+            model.inputMonitoringState = .denied
+        default:
+            model.inputMonitoringState = .unknown
+        }
+        model.hasPostEventAccess = CGPreflightPostEventAccess()
         model.hasAccessibility = AXIsProcessTrusted()
-        model.hasInputMonitoring = (IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) == kIOHIDAccessTypeGranted)
         model.bluetoothAuth = CBManager.authorization
     }
 
     private func refreshLaunchAtLoginState() {
-        model.launchAtLogin = (SMAppService.mainApp.status == .enabled)
+        switch SMAppService.mainApp.status {
+        case .enabled:
+            model.launchAtLoginStatus = .enabled
+        case .requiresApproval:
+            model.launchAtLoginStatus = .requiresApproval
+        default:
+            model.launchAtLoginStatus = .disabled
+        }
     }
 
-    private func openSystemSettings(_ urlString: String) {
-        if let url = URL(string: urlString) {
-            NSWorkspace.shared.open(url)
+    private func openSystemSettings(_ urlString: String, fallbackHint: String) {
+        guard let url = URL(string: urlString), NSWorkspace.shared.open(url) else {
+            model.statusNote = fallbackHint
+            syncWindowHeight()
+            return
         }
     }
 }
@@ -497,6 +708,8 @@ enum MICMain {
         let app = NSApplication.shared
         let delegate = AppLifecycleDelegate()
         app.delegate = delegate
-        app.run()
+        withExtendedLifetime(delegate) {
+            app.run()
+        }
     }
 }

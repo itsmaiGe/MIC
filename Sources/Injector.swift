@@ -3,56 +3,66 @@ import AppKit
 import ApplicationServices
 
 final class EventInjector {
-    private typealias CoreDockSendNotificationFunc = @convention(c) (CFString, UnsafeMutableRawPointer?) -> Int32
-
-    private static let coreDockSendNotification: CoreDockSendNotificationFunc? = {
-        let path = "/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices"
-        guard let handle = dlopen(path, RTLD_LAZY),
-              let sym = dlsym(handle, "CoreDockSendNotification") else {
-            return nil
-        }
-        return unsafeBitCast(sym, to: CoreDockSendNotificationFunc.self)
-    }()
-
     private let queue = DispatchQueue(label: "com.local.MIC.injector", qos: .userInteractive)
+    private let genLock = NSLock()
+    private var generation: UInt64 = 0
+
+    /// 暂停、断开、开始录制或权限撤销时调用，使尚未执行的排队动作失效
+    func invalidatePending() {
+        genLock.lock()
+        generation &+= 1
+        genLock.unlock()
+    }
+
+    private func currentGeneration() -> UInt64 {
+        genLock.lock()
+        defer { genLock.unlock() }
+        return generation
+    }
 
     func perform(_ action: KeyAction) {
-        switch action {
-        case .none, .fn:
-            return
-        case .shortcut(let spec):
-            queue.async { self.postShortcut(spec) }
-        case .rightClick(let mode):
-            queue.async { self.postRightClick(mode) }
-        case .system(let sysAction):
-            queue.async { self.postSystemAction(sysAction) }
-        case .media(let mediaAction):
-            queue.async { self.postMediaAction(mediaAction) }
+        guard action != .none && action != .fn else { return }
+        let gen = currentGeneration()
+        queue.async {
+            guard self.currentGeneration() == gen else { return }
+            guard CGPreflightPostEventAccess() else { return }
+            switch action {
+            case .none, .fn:
+                return
+            case .shortcut(let spec):
+                self.postShortcut(spec)
+            case .rightClick(let mode):
+                self.postRightClick(mode)
+            case .system(let sysAction):
+                self.postSystemAction(sysAction)
+            case .media(let mediaAction):
+                self.postMediaAction(mediaAction)
+            }
         }
     }
 
     // MARK: - Keyboard Shortcut (Private Event Source + Explicit Flags)
 
-    private func postShortcut(_ spec: ShortcutSpec) {
+    private func postShortcut(_ spec: ShortcutSpec, extraFlags: CGEventFlags = []) {
         guard let src = CGEventSource(stateID: .privateState) else { return }
         let mods = spec.modifiers
-        let fullFlags = spec.cgEventFlags
+        let fullFlags = spec.cgEventFlags.union(extraFlags)
 
         if mods.isEmpty {
             guard let down = CGEvent(keyboardEventSource: src, virtualKey: CGKeyCode(spec.keyCode), keyDown: true),
                   let up = CGEvent(keyboardEventSource: src, virtualKey: CGKeyCode(spec.keyCode), keyDown: false) else {
                 return
             }
-            down.flags = []
-            up.flags = []
+            down.flags = fullFlags
+            up.flags = fullFlags
             down.post(tap: .cghidEventTap)
-            usleep(8_000)
+            usleep(6_000)
             up.post(tap: .cghidEventTap)
             return
         }
 
-        // 按真实按键顺序先按下修饰键 -> 主键按下/松开 -> 逆序松开修饰键，避免按住 Fn 串键
-        var activeFlags: CGEventFlags = []
+        // 按真实顺序按下修饰键 -> 主键按下/松开 -> 逆序松开修饰键（确保已开始组合键必定配对抬起）
+        var activeFlags = extraFlags
         for mod in mods {
             activeFlags.insert(mod.cgFlag)
             if let modDown = CGEvent(keyboardEventSource: src, virtualKey: mod.virtualKeyCode, keyDown: true) {
@@ -60,17 +70,17 @@ final class EventInjector {
                 modDown.post(tap: .cghidEventTap)
             }
         }
-        usleep(8_000)
+        usleep(6_000)
 
         if let down = CGEvent(keyboardEventSource: src, virtualKey: CGKeyCode(spec.keyCode), keyDown: true),
            let up = CGEvent(keyboardEventSource: src, virtualKey: CGKeyCode(spec.keyCode), keyDown: false) {
             down.flags = fullFlags
             up.flags = fullFlags
             down.post(tap: .cghidEventTap)
-            usleep(12_000)
+            usleep(10_000)
             up.post(tap: .cghidEventTap)
         }
-        usleep(8_000)
+        usleep(6_000)
 
         for mod in mods.reversed() {
             activeFlags.remove(mod.cgFlag)
@@ -81,27 +91,19 @@ final class EventInjector {
         }
     }
 
-    // MARK: - System Actions
+    // MARK: - System Actions (Standard Public CGEvent Only)
 
     private func postSystemAction(_ action: SystemAction) {
         switch action {
         case .showDesktop:
-            if !sendDockNotification("com.apple.showdesktop.awake") {
-                postShortcut(ShortcutSpec(keyCode: 103)) // F11 回退
-            }
+            // 系统默认快捷键：Fn+F11
+            postShortcut(ShortcutSpec(keyCode: 103), extraFlags: [.maskSecondaryFn])
         case .missionControl:
-            if !sendDockNotification("com.apple.expose.awake") {
-                postShortcut(ShortcutSpec(keyCode: 126, modifiers: [.control])) // Ctrl+↑ 回退
-            }
+            // 系统默认快捷键：Control+↑
+            postShortcut(ShortcutSpec(keyCode: 126, modifiers: [.control]), extraFlags: [.maskSecondaryFn, .maskNumericPad])
         case .appSwitch:
-            // 按真实修饰键顺序发 Cmd+Tab
             postShortcut(ShortcutSpec(keyCode: 48, modifiers: [.command]))
         }
-    }
-
-    private func sendDockNotification(_ name: String) -> Bool {
-        guard let fn = EventInjector.coreDockSendNotification else { return false }
-        return fn(name as CFString, nil) == 0
     }
 
     // MARK: - Right Click
@@ -121,7 +123,7 @@ final class EventInjector {
             down.flags = []
             up.flags = []
             down.post(tap: .cghidEventTap)
-            usleep(12_000)
+            usleep(10_000)
             up.post(tap: .cghidEventTap)
         }
     }
@@ -147,7 +149,7 @@ final class EventInjector {
             event?.cgEvent?.post(tap: .cghidEventTap)
         }
         post(down: true)
-        usleep(12_000)
+        usleep(10_000)
         post(down: false)
     }
 }

@@ -68,6 +68,10 @@ enum RemoteKey: String, CaseIterable, Identifiable, Codable, Hashable {
         0x0700000000 | UInt64(usage)
     }
 
+    static let managedHidUsages: Set<UInt64> = {
+        Set(RemoteKey.allCases.filter(\.needsHidutilMask).map(\.hidUsageFull))
+    }()
+
     private static let usageLookup: [UInt16: RemoteKey] = {
         Dictionary(uniqueKeysWithValues: RemoteKey.allCases.map { ($0.usage, $0) })
     }()
@@ -128,7 +132,6 @@ struct ShortcutSpec: Codable, Equatable, Hashable {
 
     init(keyCode: UInt16, modifiers: [ShortcutModifier] = []) {
         self.keyCode = keyCode
-        // 统一修饰键顺序，避免 JSON 与比较产生歧义
         let set = Set(modifiers)
         self.modifiers = ShortcutModifier.allCases.filter { set.contains($0) }
     }
@@ -233,7 +236,7 @@ enum RightClickMode: String, Codable, Equatable, Hashable, CaseIterable {
 
     var displayName: String {
         switch self {
-        case .contextKey: return "当前选中项"
+        case .contextKey: return "菜单键"
         case .mouseCursor: return "鼠标位置"
         }
     }
@@ -322,7 +325,11 @@ enum KeyAction: Codable, Equatable, Hashable {
         case "none":
             self = .none
         default:
-            self = .none
+            throw DecodingError.dataCorruptedError(
+                forKey: .type,
+                in: c,
+                debugDescription: "不支持的动作类型：\(type)"
+            )
         }
     }
 
@@ -355,7 +362,7 @@ enum KeyAction: Codable, Equatable, Hashable {
         switch self {
         case .shortcut(let spec): return spec.displayTitle
         case .fn: return "Fn"
-        case .rightClick(let mode): return "右键 · \(mode.displayName)"
+        case .rightClick(let mode): return mode == .contextKey ? "菜单键" : "右键 · 鼠标"
         case .system(let act): return act.displayName
         case .media(let act): return act.displayName
         case .none: return isDoubleSlot ? "无" : "不做任何事"
@@ -372,13 +379,17 @@ struct KeyBinding: Codable, Equatable {
         single == .fn
     }
 
+    var canRepeat: Bool {
+        !isFn && single != .none
+    }
+
     var secondarySummary: String? {
         guard !isFn else { return nil }
         var parts: [String] = []
         if double != .none {
             parts.append("双击 \(double.displayTitle(isDoubleSlot: true))")
         }
-        if repeatOnHold {
+        if repeatOnHold && single != .none {
             parts.append("连发")
         }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
@@ -392,7 +403,9 @@ struct TimingConfig: Codable, Equatable {
 }
 
 struct AppConfig: Codable, Equatable {
-    var version: Int = 1
+    static let currentVersion = 1
+
+    var version: Int = AppConfig.currentVersion
     var timing: TimingConfig = TimingConfig()
     var bindings: [String: KeyBinding]
 
@@ -405,8 +418,13 @@ struct AppConfig: Codable, Equatable {
         if normalized.single == .fn {
             normalized.double = .none
             normalized.repeatOnHold = false
-        } else if normalized.double == .fn {
-            normalized.double = .none
+        } else {
+            if normalized.double == .fn {
+                normalized.double = .none
+            }
+            if normalized.single == .none {
+                normalized.repeatOnHold = false
+            }
         }
         bindings[key.rawValue] = normalized
     }
@@ -451,14 +469,14 @@ struct AppConfig: Codable, Equatable {
         for key in RemoteKey.allCases {
             map[key.rawValue] = defaultBinding(for: key)
         }
-        return AppConfig(version: 1, timing: TimingConfig(), bindings: map)
+        return AppConfig(version: AppConfig.currentVersion, timing: TimingConfig(), bindings: map)
     }()
 
     func normalized() -> AppConfig {
         var copy = self
         copy.timing.doubleClickMs = max(80, min(1000, copy.timing.doubleClickMs))
         copy.timing.repeatDelayMs = max(120, min(2000, copy.timing.repeatDelayMs))
-        copy.timing.repeatIntervalMs = max(20, min(1000, copy.timing.repeatIntervalMs))
+        copy.timing.repeatIntervalMs = max(40, min(1000, copy.timing.repeatIntervalMs))
         for key in RemoteKey.allCases {
             let b = copy.bindings[key.rawValue] ?? AppConfig.defaultBinding(for: key)
             copy.setBinding(b, for: key)
@@ -467,7 +485,7 @@ struct AppConfig: Codable, Equatable {
     }
 }
 
-// MARK: - Binding Slot & Recorder Target
+// MARK: - Runtime State Enums
 
 enum BindingSlot: Equatable, Hashable {
     case single
@@ -479,13 +497,38 @@ struct RecorderTarget: Equatable, Hashable {
     let slot: BindingSlot
 }
 
-// MARK: - Observable App State
+enum InputMonitoringState: Equatable {
+    case granted
+    case denied
+    case unknown
+}
+
+enum MappingState: Equatable {
+    case disconnected
+    case paused
+    case permissionMissing
+    case applying
+    case active
+    case failed(String)
+}
+
+enum LaunchAtLoginStatus: Equatable {
+    case enabled
+    case requiresApproval
+    case disabled
+}
+
+// MARK: - Observable UI & App State
 
 @Observable
 final class UIState {
     var hoveredKey: RemoteKey?
     var editingKey: RemoteKey?
     var showResetAllConfirmation: Bool = false
+
+    // Dynamically aligned against actual NSWindow traffic lights
+    var headerTopPadding: CGFloat = 2
+    var headerLeadingInset: CGFloat = 84
 
     func resetTransient() {
         hoveredKey = nil
@@ -498,25 +541,50 @@ final class UIState {
 final class AppModel {
     var config: AppConfig = .defaults
     var isConnected: Bool = false
+    var hidReady: Bool = false
     var deviceUUID: UUID?
     var pressedKeys: Set<RemoteKey> = []
     var batteryLevel: Int?
     var isPaused: Bool = false
 
+    // Independent capability states
+    var inputMonitoringState: InputMonitoringState = .unknown
+    var hasPostEventAccess: Bool = false
     var hasAccessibility: Bool = false
-    var hasInputMonitoring: Bool = false
     var bluetoothAuth: CBManagerAuthorization = .notDetermined
 
-    var launchAtLogin: Bool = false
+    var mappingState: MappingState = .disconnected
+    var launchAtLoginStatus: LaunchAtLoginStatus = .disabled
     var recorderTarget: RecorderTarget?
+
+    // Separate error slots so permission hints never hide mapping/HID/config errors
+    var hidError: String?
+    var configError: String?
     var statusNote: String?
+
+    var hasInputMonitoring: Bool {
+        inputMonitoringState == .granted
+    }
+
+    var launchAtLogin: Bool {
+        launchAtLoginStatus == .enabled || launchAtLoginStatus == .requiresApproval
+    }
+
+    /// 实际发送按键事件需要：读取 HID（输入监控）+ 发送 CGEvent（设备控制/辅助功能）
+    var canInjectEvents: Bool {
+        hasInputMonitoring && hasPostEventAccess
+    }
+
+    var canProcessRegularKeys: Bool {
+        !isPaused
+            && !isRecordingShortcut
+            && canInjectEvents
+            && hidReady
+            && mappingState == .active
+    }
 
     var isDimmed: Bool {
         !isConnected || isPaused
-    }
-
-    var canInjectEvents: Bool {
-        hasAccessibility && hasInputMonitoring
     }
 
     var isRecordingShortcut: Bool {
@@ -549,7 +617,14 @@ final class AppModel {
         if isPaused {
             return isConnected ? "已暂停" : "已暂停（未连接）"
         }
-        return isConnected ? "已连接" : "未连接"
+        if !isConnected {
+            return "未连接"
+        }
+        switch mappingState {
+        case .applying: return "正在同步"
+        case .failed: return "映射异常"
+        default: return "已连接"
+        }
     }
 
     var menuStatusLine: String {
@@ -563,7 +638,7 @@ final class AppModel {
     var missingPermissions: [String] {
         var list: [String] = []
         if !hasInputMonitoring { list.append("输入监控") }
-        if !hasAccessibility { list.append("辅助功能") }
+        if !hasPostEventAccess { list.append("设备控制和数据访问（辅助功能）") }
         if needsBluetoothPermissionBanner { list.append("蓝牙") }
         return list
     }
@@ -571,17 +646,24 @@ final class AppModel {
     var shouldShowPermissionBanner: Bool {
         !missingPermissions.isEmpty
     }
+
+    var activeErrorMessage: String? {
+        if let configError { return configError }
+        if let hidError { return hidError }
+        if case .failed(let msg) = mappingState { return msg }
+        return statusNote
+    }
 }
 
-// MARK: - Config Persistence & External Hot Reload
+// MARK: - Config Persistence & Safe External Hot Reload
 
 final class ConfigStore {
     let directoryURL: URL
     let fileURL: URL
 
     var onExternalReload: ((AppConfig) -> Void)?
+    var onError: ((String?) -> Void)?
 
-    private var dirFD: CInt = -1
     private var dirSource: DispatchSourceFileSystemObject?
     private var reloadWorkItem: DispatchWorkItem?
     private var lastWrittenData: Data?
@@ -597,25 +679,47 @@ final class ConfigStore {
         stopWatching()
     }
 
-    func loadOrCreate() -> AppConfig {
+    func loadOrCreate() -> (config: AppConfig, error: String?) {
         ensureDirectory()
-        if let data = try? Data(contentsOf: fileURL),
-           let decoded = try? JSONDecoder().decode(AppConfig.self, from: data) {
-            lastWrittenData = data
-            return decoded.normalized()
+        if !FileManager.default.fileExists(atPath: fileURL.path) {
+            let defaults = AppConfig.defaults
+            let err = save(defaults)
+            return (defaults, err)
         }
-        let defaults = AppConfig.defaults
-        save(defaults)
-        return defaults
+
+        do {
+            let data = try Data(contentsOf: fileURL)
+            let decoded = try JSONDecoder().decode(AppConfig.self, from: data)
+            if decoded.version > AppConfig.currentVersion {
+                return (
+                    .defaults,
+                    "配置文件版本（v\(decoded.version)）高于当前应用，已保留原文件并暂用默认映射。"
+                )
+            }
+            lastWrittenData = data
+            return (decoded.normalized(), nil)
+        } catch {
+            // 保留损坏或不可读的原文件，绝不静默覆盖
+            return (
+                .defaults,
+                "配置文件读取失败，已保留原文件并暂用默认映射：\(error.localizedDescription)"
+            )
+        }
     }
 
-    func save(_ config: AppConfig) {
+    @discardableResult
+    func save(_ config: AppConfig) -> String? {
         ensureDirectory()
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        guard let data = try? encoder.encode(config.normalized()) else { return }
-        lastWrittenData = data
-        try? data.write(to: fileURL, options: .atomic)
+        do {
+            let data = try encoder.encode(config.normalized())
+            try data.write(to: fileURL, options: .atomic)
+            lastWrittenData = data
+            return nil
+        } catch {
+            return "配置保存失败：\(error.localizedDescription)"
+        }
     }
 
     func startWatching() {
@@ -623,7 +727,7 @@ final class ConfigStore {
         ensureDirectory()
         let fd = open(directoryURL.path, O_EVTONLY)
         guard fd >= 0 else { return }
-        dirFD = fd
+
         let source = DispatchSource.makeFileSystemObjectSource(
             fileDescriptor: fd,
             eventMask: [.write, .rename, .delete, .attrib],
@@ -632,11 +736,9 @@ final class ConfigStore {
         source.setEventHandler { [weak self] in
             self?.scheduleReload()
         }
-        source.setCancelHandler { [weak self] in
-            if let fd = self?.dirFD, fd >= 0 {
-                close(fd)
-                self?.dirFD = -1
-            }
+        // 捕获局部 fd，避免异步 cancel 误关新描述符或泄漏
+        source.setCancelHandler {
+            close(fd)
         }
         dirSource = source
         source.resume()
@@ -657,15 +759,23 @@ final class ConfigStore {
         reloadWorkItem?.cancel()
         let item = DispatchWorkItem { [weak self] in
             guard let self else { return }
-            guard let data = try? Data(contentsOf: self.fileURL) else { return }
-            if data == self.lastWrittenData {
-                return
+            guard FileManager.default.fileExists(atPath: self.fileURL.path) else { return }
+            do {
+                let data = try Data(contentsOf: self.fileURL)
+                if data == self.lastWrittenData {
+                    return
+                }
+                let decoded = try JSONDecoder().decode(AppConfig.self, from: data)
+                if decoded.version > AppConfig.currentVersion {
+                    self.onError?("外部配置文件版本过高（v\(decoded.version)），未加载。")
+                    return
+                }
+                self.lastWrittenData = data
+                self.onError?(nil)
+                self.onExternalReload?(decoded.normalized())
+            } catch {
+                self.onError?("外部配置文件解析失败，已保留原文件。")
             }
-            guard let decoded = try? JSONDecoder().decode(AppConfig.self, from: data) else {
-                return
-            }
-            self.lastWrittenData = data
-            self.onExternalReload?(decoded.normalized())
         }
         reloadWorkItem = item
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: item)
