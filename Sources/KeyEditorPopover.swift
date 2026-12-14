@@ -111,30 +111,20 @@ final class FirstClickNSView: NSView {
     }
 }
 
-// MARK: - Unified Monochrome Liquid Glass Floating Menu Surface & Row
+// MARK: - Pure Untinted Liquid Glass Menu Surface & Row (100% Unified Material)
 
 struct FloatingMenuCard<Content: View>: View {
-    @Environment(\.colorScheme) private var colorScheme
     let width: CGFloat
     @ViewBuilder let content: Content
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: RemoteLayout.menuCornerRadius, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: RemoteLayout.cardCornerRadius, style: .continuous)
         VStack(alignment: .leading, spacing: 2) {
             content
         }
-        .padding(6)
+        .padding(8)
         .frame(width: width)
-        .glassEffect(
-            .regular.tint(colorScheme == .light ? Color.white.opacity(0.68) : Color.black.opacity(0.32)),
-            in: shape
-        )
-        .shadow(
-            color: Color.black.opacity(colorScheme == .light ? 0.12 : 0.38),
-            radius: 16,
-            x: 0,
-            y: 6
-        )
+        .glassEffect(.regular, in: shape)
     }
 }
 
@@ -178,12 +168,12 @@ struct FloatingMenuRow: View {
         .frame(height: 28)
         .frame(maxWidth: .infinity, alignment: .leading)
         .overlay {
-            FirstClickHitButton(cornerRadius: 8, hoverAlpha: 0.075, action: action)
+            FirstClickHitButton(cornerRadius: 8, hoverAlpha: 0.08, action: action)
         }
     }
 }
 
-// MARK: - Minimalist Key Focus Editor Card (Pure Single + Double Only)
+// MARK: - Single Morphing Liquid Glass Key Editor Card (No Glass-on-Glass Stacking!)
 
 struct KeyFocusEditorCard: View {
     let key: RemoteKey
@@ -193,78 +183,21 @@ struct KeyFocusEditorCard: View {
         let model = controller.model
         let ui = controller.ui
         let binding = model.config.binding(for: key)
-        let isRecordingSingle = (model.recorderTarget == RecorderTarget(key: key, slot: .single))
-        let isRecordingDouble = (model.recorderTarget == RecorderTarget(key: key, slot: .double))
-        let isRecordingAny = model.isRecordingShortcut
-        let singleMenuOpen = (ui.activeDropdown == .actionPicker(key: key, slot: .single))
-        let doubleMenuOpen = (ui.activeDropdown == .actionPicker(key: key, slot: .double))
-
-        VStack(alignment: .leading, spacing: 14) {
-            // Single press
-            VStack(alignment: .leading, spacing: 6) {
-                Text("单按")
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(.secondary)
-
-                if isRecordingSingle {
-                    ShortcutRecorderInlineView {
-                        controller.cancelShortcutRecording()
-                    }
-                } else {
-                    HStack(spacing: 6) {
-                        pickerBox(
-                            title: binding.single.displayTitle(isDoubleSlot: false),
-                            isEmpty: binding.single == .none,
-                            isActive: singleMenuOpen,
-                            isEnabled: !isRecordingAny
-                        ) {
-                            controller.toggleActionDropdown(for: key, slot: .single)
-                        }
-
-                        quickRecordButton(
-                            disabled: isRecordingAny,
-                            tooltip: "录制快捷键"
-                        ) {
-                            controller.ui.closeDropdown()
-                            controller.startShortcutRecording(for: key, slot: .single)
-                        }
-                    }
-                }
+        let activeSlot: BindingSlot? = {
+            if case .actionPicker(let k, let slot) = ui.activeDropdown, k == key {
+                return slot
             }
+            return nil
+        }()
 
-            // Double click
-            VStack(alignment: .leading, spacing: 6) {
-                Text("双击")
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(.secondary)
-
-                if isRecordingDouble {
-                    ShortcutRecorderInlineView {
-                        controller.cancelShortcutRecording()
-                    }
-                } else {
-                    HStack(spacing: 6) {
-                        pickerBox(
-                            title: binding.double.displayTitle(isDoubleSlot: true),
-                            isEmpty: binding.double == .none,
-                            isActive: doubleMenuOpen,
-                            isEnabled: !binding.isFn && !isRecordingAny
-                        ) {
-                            controller.toggleActionDropdown(for: key, slot: .double)
-                        }
-
-                        quickRecordButton(
-                            disabled: binding.isFn || isRecordingAny,
-                            tooltip: "录制快捷键"
-                        ) {
-                            controller.ui.closeDropdown()
-                            controller.startShortcutRecording(for: key, slot: .double)
-                        }
-                    }
-                }
+        // One single pure Liquid Glass card that morphs cleanly in-place between [单按/双击] and [选项列表]
+        Group {
+            if let slot = activeSlot {
+                actionPickerContent(slot: slot, binding: binding)
+            } else {
+                slotsOverviewContent(model: model, binding: binding)
             }
         }
-        .padding(16)
         .frame(width: RemoteLayout.focusEditorWidth)
         .glassEffect(.regular, in: .rect(cornerRadius: RemoteLayout.cardCornerRadius, style: .continuous))
         .onDisappear {
@@ -272,124 +205,135 @@ struct KeyFocusEditorCard: View {
         }
     }
 
-    private func pickerBox(
-        title: String,
-        isEmpty: Bool,
-        isActive: Bool,
-        isEnabled: Bool,
-        action: @escaping () -> Void
-    ) -> some View {
-        HStack(spacing: 6) {
-            Text(title)
-                .font(.system(size: 12.5, weight: .medium))
-                .foregroundStyle(isEmpty ? .secondary : .primary)
-                .lineLimit(1)
-                .truncationMode(.tail)
-            Spacer(minLength: 4)
-            Image(systemName: "chevron.up.chevron.down")
-                .font(.system(size: 9.5, weight: .semibold))
-                .foregroundStyle(isActive ? Color.primary : Color.secondary)
-        }
-        .padding(.horizontal, 10)
-        .frame(maxWidth: .infinity)
-        .frame(height: 32)
-        .background(
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(Color.primary.opacity(isActive ? 0.10 : 0.055))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .strokeBorder(
-                            Color.primary.opacity(isActive ? 0.38 : 0.14),
-                            lineWidth: isActive ? 1.0 : 0.75
-                        )
-                )
-        )
-        .overlay {
-            FirstClickHitButton(cornerRadius: 9, isEnabled: isEnabled, hoverAlpha: 0.06, action: action)
-        }
-        .opacity(isEnabled ? 1.0 : 0.42)
-    }
+    // MARK: - Default Two-Slot View (Single + Double)
 
-    private func quickRecordButton(
-        disabled: Bool,
-        tooltip: String,
-        action: @escaping () -> Void
-    ) -> some View {
-        Image(systemName: "keyboard")
-            .font(.system(size: 12, weight: .medium))
-            .foregroundStyle(disabled ? Color.secondary.opacity(0.45) : Color.primary.opacity(0.80))
-            .frame(width: 32, height: 32)
-            .background(
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .fill(Color.primary.opacity(0.055))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 9, style: .continuous)
-                            .strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.75)
-                    )
-            )
-            .overlay {
-                FirstClickHitButton(cornerRadius: 9, isEnabled: !disabled, tooltip: tooltip, hoverAlpha: 0.07, action: action)
-            }
-            .opacity(disabled ? 0.42 : 1.0)
-    }
-}
+    private func slotsOverviewContent(model: AppModel, binding: KeyBinding) -> some View {
+        let isRecordingSingle = (model.recorderTarget == RecorderTarget(key: key, slot: .single))
+        let isRecordingDouble = (model.recorderTarget == RecorderTarget(key: key, slot: .double))
+        let isRecordingAny = model.isRecordingShortcut
 
-// MARK: - Unified Liquid Glass Action Picker Floating Dropdown
-
-struct ActionPickerFloatingMenu: View {
-    let key: RemoteKey
-    let slot: BindingSlot
-    let controller: AppController
-
-    var body: some View {
-        let binding = controller.model.config.binding(for: key)
-        let current = (slot == .single) ? binding.single : binding.double
-        let allowFn = (slot == .single)
-        let submenu = controller.ui.activeSubmenu
-
-        FloatingMenuCard(width: 222) {
-            if let submenu {
-                HStack(spacing: 6) {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 10.5, weight: .semibold))
+        return GlassEffectContainer(spacing: 6) {
+            VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("单按")
+                        .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(.secondary)
-                    Text(submenu.title)
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(.primary)
-                    Spacer()
-                }
-                .padding(.horizontal, 9)
-                .frame(height: 26)
-                .overlay {
-                    FirstClickHitButton(cornerRadius: 8, hoverAlpha: 0.06) {
-                        controller.ui.activeSubmenu = nil
+
+                    if isRecordingSingle {
+                        ShortcutRecorderInlineView {
+                            controller.cancelShortcutRecording()
+                        }
+                    } else {
+                        HStack(spacing: 6) {
+                            pickerBox(
+                                title: binding.single.displayTitle(isDoubleSlot: false),
+                                isEmpty: binding.single == .none,
+                                isEnabled: !isRecordingAny
+                            ) {
+                                controller.toggleActionDropdown(for: key, slot: .single)
+                            }
+
+                            quickRecordButton(
+                                disabled: isRecordingAny,
+                                tooltip: "录制快捷键"
+                            ) {
+                                controller.ui.closeDropdown()
+                                controller.startShortcutRecording(for: key, slot: .single)
+                            }
+                        }
                     }
                 }
 
-                Divider()
-                    .opacity(0.16)
-                    .padding(.vertical, 2)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("双击")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(.secondary)
 
+                    if isRecordingDouble {
+                        ShortcutRecorderInlineView {
+                            controller.cancelShortcutRecording()
+                        }
+                    } else {
+                        HStack(spacing: 6) {
+                            pickerBox(
+                                title: binding.double.displayTitle(isDoubleSlot: true),
+                                isEmpty: binding.double == .none,
+                                isEnabled: !binding.isFn && !isRecordingAny
+                            ) {
+                                controller.toggleActionDropdown(for: key, slot: .double)
+                            }
+
+                            quickRecordButton(
+                                disabled: binding.isFn || isRecordingAny,
+                                tooltip: "录制快捷键"
+                            ) {
+                                controller.ui.closeDropdown()
+                                controller.startShortcutRecording(for: key, slot: .double)
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(16)
+        }
+    }
+
+    // MARK: - In-Place Morphed Liquid Glass Action Picker
+
+    private func actionPickerContent(slot: BindingSlot, binding: KeyBinding) -> some View {
+        let current = (slot == .single) ? binding.single : binding.double
+        let allowFn = (slot == .single)
+        let submenu = controller.ui.activeSubmenu
+        let headerTitle = submenu?.title ?? (slot == .single ? "单按" : "双击")
+
+        return VStack(alignment: .leading, spacing: 2) {
+            // Compact back header inside the same glass card
+            HStack(spacing: 6) {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                Text(headerTitle)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.primary)
+                Spacer()
+            }
+            .padding(.horizontal, 9)
+            .frame(height: 28)
+            .overlay {
+                FirstClickHitButton(cornerRadius: 8, hoverAlpha: 0.07) {
+                    if submenu != nil {
+                        controller.ui.activeSubmenu = nil
+                    } else {
+                        controller.ui.closeDropdown()
+                    }
+                }
+            }
+
+            Divider()
+                .opacity(0.16)
+                .padding(.vertical, 2)
+
+            if let submenu {
                 switch submenu {
                 case .rightClick:
                     ForEach(RightClickMode.allCases, id: \.self) { mode in
                         let act: KeyAction = .rightClick(mode)
                         FloatingMenuRow(title: mode.displayName, isSelected: current == act) {
-                            select(act)
+                            selectAction(act, slot: slot)
                         }
                     }
                 case .system:
                     ForEach(SystemAction.allCases, id: \.self) { sys in
                         let act: KeyAction = .system(sys)
                         FloatingMenuRow(title: sys.displayName, isSelected: current == act) {
-                            select(act)
+                            selectAction(act, slot: slot)
                         }
                     }
                 case .media:
                     ForEach(MediaAction.allCases, id: \.self) { media in
                         let act: KeyAction = .media(media)
                         FloatingMenuRow(title: media.displayName, isSelected: current == act) {
-                            select(act)
+                            selectAction(act, slot: slot)
                         }
                     }
                 }
@@ -401,7 +345,7 @@ struct ActionPickerFloatingMenu: View {
 
                 if allowFn {
                     FloatingMenuRow(title: "Fn（按住说话）", isSelected: current == .fn) {
-                        select(.fn)
+                        selectAction(.fn, slot: slot)
                     }
                 }
 
@@ -426,13 +370,14 @@ struct ActionPickerFloatingMenu: View {
                     .padding(.vertical, 2)
 
                 FloatingMenuRow(title: "不做任何事", isSelected: current == .none) {
-                    select(.none)
+                    selectAction(.none, slot: slot)
                 }
             }
         }
+        .padding(8)
     }
 
-    private func select(_ action: KeyAction) {
+    private func selectAction(_ action: KeyAction, slot: BindingSlot) {
         controller.updateAction(for: key, slot: slot, action: action)
         controller.ui.closeDropdown()
     }
@@ -450,5 +395,50 @@ struct ActionPickerFloatingMenu: View {
     private func isMedia(_ action: KeyAction) -> Bool {
         if case .media = action { return true }
         return false
+    }
+
+    // MARK: - Clear Liquid Glass Controls
+
+    private func pickerBox(
+        title: String,
+        isEmpty: Bool,
+        isEnabled: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        HStack(spacing: 6) {
+            Text(title)
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundStyle(isEmpty ? .secondary : .primary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+            Spacer(minLength: 4)
+            Image(systemName: "chevron.up.chevron.down")
+                .font(.system(size: 9.5, weight: .semibold))
+                .foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 10)
+        .frame(maxWidth: .infinity)
+        .frame(height: 32)
+        .glassEffect(.clear, in: .rect(cornerRadius: 10, style: .continuous))
+        .overlay {
+            FirstClickHitButton(cornerRadius: 10, isEnabled: isEnabled, hoverAlpha: 0.06, action: action)
+        }
+        .opacity(isEnabled ? 1.0 : 0.42)
+    }
+
+    private func quickRecordButton(
+        disabled: Bool,
+        tooltip: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Image(systemName: "keyboard")
+            .font(.system(size: 12, weight: .medium))
+            .foregroundStyle(disabled ? Color.secondary.opacity(0.45) : Color.primary.opacity(0.80))
+            .frame(width: 32, height: 32)
+            .glassEffect(.clear, in: .rect(cornerRadius: 10, style: .continuous))
+            .overlay {
+                FirstClickHitButton(cornerRadius: 10, isEnabled: !disabled, tooltip: tooltip, hoverAlpha: 0.07, action: action)
+            }
+            .opacity(disabled ? 0.42 : 1.0)
     }
 }

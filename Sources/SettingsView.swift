@@ -80,7 +80,9 @@ struct SettingsView: View {
         let model = controller.model
         let ui = controller.ui
         let isFocused = (ui.editingKey != nil)
+        let isDockMoreOpen = !isFocused && (ui.activeDropdown == .dockMore)
         let hasModalOverlay = !isFocused && (ui.showResetAllConfirmation || (ui.showPermissionSheet && model.shouldShowPermissionBanner))
+        let shouldBlurRemote = hasModalOverlay || isDockMoreOpen
         let hasDropdown = (ui.activeDropdown != nil)
         let focusAnim: Animation = reduceMotion
             ? .easeOut(duration: 0.16)
@@ -132,9 +134,9 @@ struct SettingsView: View {
                 )
             )
             .mask(smoothFeatherMask(fadeTop: overflow.top, fadeBottom: overflow.bottom))
-            .blur(radius: hasModalOverlay ? 7 : 0)
-            .opacity(hasModalOverlay ? 0.18 : 1.0)
-            .allowsHitTesting(!hasModalOverlay && !hasDropdown)
+            .blur(radius: shouldBlurRemote ? 7 : 0)
+            .opacity(shouldBlurRemote ? 0.22 : 1.0)
+            .allowsHitTesting(!hasModalOverlay && !isDockMoreOpen)
 
             // Unified Bottom Liquid Glass Floating Dock
             if !isFocused && !hasModalOverlay {
@@ -161,35 +163,24 @@ struct SettingsView: View {
                     ))
             }
 
-            // Unified Liquid Glass Floating Dropdown Layer
-            if let dropdown = ui.activeDropdown {
+            // Pure Untinted Liquid Glass Dock More Menu (Remote behind softens into bokeh, zero glass-on-glass)
+            if isDockMoreOpen {
                 FirstClickHitButton(cornerRadius: 0, hoverAlpha: 0.0) {
                     ui.closeDropdown()
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .frame(width: RemoteLayout.overviewWidth, height: RemoteLayout.panelHeight)
 
-                switch dropdown {
-                case .dockMore:
-                    VStack(spacing: 0) {
+                VStack(spacing: 0) {
+                    Spacer(minLength: 0)
+                    HStack {
                         Spacer(minLength: 0)
-                        HStack {
-                            Spacer(minLength: 0)
-                            dockMoreFloatingMenu(model: model, ui: ui)
-                            Spacer(minLength: 0)
-                        }
-                        .padding(.bottom, 52)
+                        dockMoreFloatingMenu(model: model, ui: ui)
+                        Spacer(minLength: 0)
                     }
-                    .frame(width: RemoteLayout.overviewWidth, height: RemoteLayout.panelHeight)
-                    .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .bottom)))
-
-                case .actionPicker(let key, let slot):
-                    ActionPickerFloatingMenu(key: key, slot: slot, controller: controller)
-                        .position(
-                            x: RemoteLayout.focusEditorCenterX,
-                            y: slot == .single ? 234 : 262
-                        )
-                        .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
+                    .padding(.bottom, 52)
                 }
+                .frame(width: RemoteLayout.overviewWidth, height: RemoteLayout.panelHeight)
+                .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .bottom)))
             }
 
             // Centered Liquid Glass Modal Overlays (Permission Checklist / Reset All)
@@ -500,28 +491,30 @@ struct SettingsView: View {
                     }
             }
 
-            VStack(spacing: 8) {
-                permissionRow(
-                    title: "输入监控",
-                    subtitle: "读取遥控器按键",
-                    granted: model.hasInputMonitoring,
-                    action: { controller.openInputMonitoringSettings() }
-                )
-
-                permissionRow(
-                    title: "设备控制",
-                    subtitle: "辅助功能 · 发送按键",
-                    granted: model.hasPostEventAccess,
-                    action: { controller.openAccessibilitySettings() }
-                )
-
-                if model.needsBluetoothPermissionBanner {
+            GlassEffectContainer(spacing: 8) {
+                VStack(spacing: 8) {
                     permissionRow(
-                        title: "蓝牙",
-                        subtitle: "读取遥控器电量",
-                        granted: false,
-                        action: { controller.openBluetoothSettings() }
+                        title: "输入监控",
+                        subtitle: "读取遥控器按键",
+                        granted: model.hasInputMonitoring,
+                        action: { controller.openInputMonitoringSettings() }
                     )
+
+                    permissionRow(
+                        title: "设备控制",
+                        subtitle: "辅助功能 · 发送按键",
+                        granted: model.hasPostEventAccess,
+                        action: { controller.openAccessibilitySettings() }
+                    )
+
+                    if model.needsBluetoothPermissionBanner {
+                        permissionRow(
+                            title: "蓝牙",
+                            subtitle: "读取遥控器电量",
+                            granted: false,
+                            action: { controller.openBluetoothSettings() }
+                        )
+                    }
                 }
             }
 
@@ -587,14 +580,7 @@ struct SettingsView: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
-        .background(
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .fill(Color.primary.opacity(0.05))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 11, style: .continuous)
-                        .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.6)
-                )
-        )
+        .glassEffect(.clear, in: .rect(cornerRadius: 11, style: .continuous))
     }
 
     // MARK: - Centered Reset Confirmation Card
@@ -616,9 +602,9 @@ struct SettingsView: View {
                     .foregroundStyle(.primary)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 6)
-                    .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    .glassEffect(.clear, in: .rect(cornerRadius: 10, style: .continuous))
                     .overlay {
-                        FirstClickHitButton(cornerRadius: 9, hoverAlpha: 0.08) {
+                        FirstClickHitButton(cornerRadius: 10, hoverAlpha: 0.08) {
                             ui.showResetAllConfirmation = false
                         }
                     }
