@@ -184,7 +184,7 @@ struct SettingsView: View {
                     ActionPickerFloatingMenu(key: key, slot: slot, controller: controller)
                         .position(
                             x: RemoteLayout.focusEditorCenterX,
-                            y: slot == .single ? 248 : 278
+                            y: slot == .single ? 234 : 262
                         )
                         .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
                 }

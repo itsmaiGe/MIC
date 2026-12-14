@@ -236,41 +236,6 @@ struct KeyFocusEditorCard: View {
         let doubleMenuOpen = (ui.activeDropdown == .actionPicker(key: key, slot: .double))
 
         VStack(alignment: .leading, spacing: 14) {
-            // Header: circular back button + monochrome key badge & title
-            HStack(spacing: 8) {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 26, height: 26)
-                    .background(
-                        Circle()
-                            .fill(Color.primary.opacity(0.065))
-                            .overlay(
-                                Circle()
-                                    .strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.6)
-                            )
-                    )
-                    .overlay {
-                        FirstClickHitButton(cornerRadius: 13, tooltip: "返回总览 (Esc)") {
-                            controller.closeEditor()
-                        }
-                    }
-
-                HStack(spacing: 6) {
-                    Image(systemName: RemoteLayout.symbolName(for: key))
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                    Text(key.displayName)
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(.primary)
-                }
-
-                Spacer(minLength: 4)
-            }
-
-            Divider()
-                .opacity(0.15)
-
             // Single press
             VStack(alignment: .leading, spacing: 6) {
                 Text("单按")
@@ -294,7 +259,7 @@ struct KeyFocusEditorCard: View {
 
                         quickRecordButton(
                             disabled: isRecordingAny,
-                            tooltip: "直接录制单按快捷键"
+                            tooltip: "录制快捷键"
                         ) {
                             controller.ui.closeDropdown()
                             controller.startShortcutRecording(for: key, slot: .single)
@@ -326,7 +291,7 @@ struct KeyFocusEditorCard: View {
 
                         quickRecordButton(
                             disabled: binding.isFn || isRecordingAny,
-                            tooltip: "直接录制双击快捷键"
+                            tooltip: "录制快捷键"
                         ) {
                             controller.ui.closeDropdown()
                             controller.startShortcutRecording(for: key, slot: .double)
@@ -335,7 +300,7 @@ struct KeyFocusEditorCard: View {
                 }
             }
 
-            // Repeat on hold (monochrome Liquid Glass switch — zero old blue toggle)
+            // Repeat on hold
             HStack {
                 Text("长按连发")
                     .font(.system(size: 12.5))
@@ -350,24 +315,13 @@ struct KeyFocusEditorCard: View {
             }
             .opacity(binding.canRepeat ? 1.0 : 0.42)
 
-            // Contextual note
-            if binding.isFn {
-                Text("Fn 由系统直接处理")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-            } else if binding.double != .none {
-                Text("设了双击时，单按延迟约 \(model.config.timing.doubleClickMs)ms")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-            }
-
             Divider()
                 .opacity(0.15)
 
             // Footer: reset this key
             HStack {
                 Spacer()
-                Text("恢复此键默认")
+                Text("恢复默认")
                     .font(.system(size: 11.5, weight: .medium))
                     .foregroundStyle(isDefault || isRecordingAny ? Color.secondary.opacity(0.40) : Color.primary.opacity(0.80))
                     .padding(.horizontal, 6)
