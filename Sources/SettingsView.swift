@@ -217,7 +217,8 @@ struct SettingsView: View {
                 }
             }
             .frame(height: 30)
-            .glassEffect(.regular.interactive(), in: .capsule)
+            .background(WindowDragBlocker())
+            .glassEffect(.regular, in: .capsule)
         }
     }
 
@@ -514,6 +515,17 @@ struct SettingsView: View {
     }
 }
 
+// MARK: - Window Drag Blocker (Prevents isMovableByWindowBackground Stealing Pill Clicks)
+
+private struct WindowDragBlocker: NSViewRepresentable {
+    func makeNSView(context: Context) -> NonDraggableNSView { NonDraggableNSView() }
+    func updateNSView(_ nsView: NonDraggableNSView, context: Context) {}
+}
+
+final class NonDraggableNSView: NSView {
+    override var mouseDownCanMoveWindow: Bool { false }
+}
+
 // MARK: - Full-Hit-Area Native More Menu Button (Bottom Dock)
 
 private struct DockMoreMenuButton: NSViewRepresentable {
@@ -535,6 +547,8 @@ final class DockMenuTriggerView: NSView {
     private let iconView = NSImageView()
     private var trackingArea: NSTrackingArea?
     private var isHovered = false
+
+    override var mouseDownCanMoveWindow: Bool { false }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)

@@ -250,6 +250,7 @@ final class ActionPickerNSView: NSView {
     private var isMenuOpen = false
 
     override var isFlipped: Bool { true }
+    override var mouseDownCanMoveWindow: Bool { false }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)

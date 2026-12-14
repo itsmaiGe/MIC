@@ -28,7 +28,7 @@ cat <<'PLIST' > "$STAGE_APP/Contents/Info.plist"
     <key>CFBundleExecutable</key>
     <string>MIC</string>
     <key>CFBundleIconFile</key>
-    <string>AppIcon</string>
+    <string>AppIcon.icns</string>
     <key>CFBundleIdentifier</key>
     <string>com.local.MIC</string>
     <key>CFBundleInfoDictionaryVersion</key>
@@ -38,9 +38,9 @@ cat <<'PLIST' > "$STAGE_APP/Contents/Info.plist"
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.3.0</string>
+    <string>0.3.1</string>
     <key>CFBundleVersion</key>
-    <string>3</string>
+    <string>4</string>
     <key>LSMinimumSystemVersion</key>
     <string>27.0</string>
     <key>LSUIElement</key>

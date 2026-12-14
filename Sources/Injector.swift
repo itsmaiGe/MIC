@@ -25,7 +25,8 @@ final class EventInjector {
         let gen = currentGeneration()
         queue.async {
             guard self.currentGeneration() == gen else { return }
-            guard CGPreflightPostEventAccess() else { return }
+            // CGPreflightPostEventAccess() 会在进程内永久缓存首次 false，必须以 AXIsProcessTrusted() 实时状态为准
+            guard AXIsProcessTrusted() || CGPreflightPostEventAccess() else { return }
             switch action {
             case .none, .fn:
                 return
