@@ -35,6 +35,8 @@ final class AppController: NSObject, NSWindowDelegate {
     private var hostingController: NSHostingController<AnyView>?
     private var hasPositionedWindow = false
     private var lastAutoHideTime: TimeInterval = 0
+    private var dragStartMouse: NSPoint?
+    private var dragStartWindowOrigin: NSPoint?
     private var preExpandOriginX: CGFloat?
     private var clampedExpandOriginX: CGFloat?
     private var appObservers: [NSObjectProtocol] = []
@@ -230,11 +232,36 @@ final class AppController: NSObject, NSWindowDelegate {
 
     func hideMainWindow(autoHidden: Bool) {
         guard let window = mainWindow, window.isVisible else { return }
+        endWindowDrag()
         if autoHidden {
             lastAutoHideTime = ProcessInfo.processInfo.systemUptime
         }
         window.orderOut(nil)
         clearWindowTransientState()
+    }
+
+    func updateWindowDrag() {
+        guard let window = mainWindow else { return }
+        let currentMouse = NSEvent.mouseLocation
+        if let startMouse = dragStartMouse, let startOrigin = dragStartWindowOrigin {
+            window.setFrameOrigin(
+                NSPoint(
+                    x: startOrigin.x + (currentMouse.x - startMouse.x),
+                    y: startOrigin.y + (currentMouse.y - startMouse.y)
+                )
+            )
+            preExpandOriginX = nil
+            clampedExpandOriginX = nil
+            hasPositionedWindow = true
+        } else {
+            dragStartMouse = currentMouse
+            dragStartWindowOrigin = window.frame.origin
+        }
+    }
+
+    func endWindowDrag() {
+        dragStartMouse = nil
+        dragStartWindowOrigin = nil
     }
 
     func showMainWindow() {

@@ -68,6 +68,8 @@ struct RemoteVisualView: View {
     let isDimmed: Bool
     let onHoverKey: (RemoteKey?) -> Void
     let onSelectKey: (RemoteKey) -> Void
+    let onDragChanged: () -> Void
+    let onDragEnded: () -> Void
 
     private var dpadTilt: (x: CGFloat, y: CGFloat, angle: Double) {
         guard !reduceMotion else { return (0, 0, 0) }
@@ -163,7 +165,8 @@ struct RemoteVisualView: View {
             )
             .allowsHitTesting(false)
 
-            // 2. Unified 13-key hit-testing layer in exact 140x368 local coordinates
+            // 2. Unified 13-key hit & window-drag layer in exact 140x368 local coordinates
+            //    Drag > 5pt moves the borderless floating remote smoothly; tap <= 5pt selects the key.
             Color.clear
                 .frame(width: RemoteLayout.remoteWidth, height: RemoteLayout.remoteHeight)
                 .contentShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
@@ -181,9 +184,16 @@ struct RemoteVisualView: View {
                     }
                 }
                 .gesture(
-                    SpatialTapGesture(coordinateSpace: .local)
+                    DragGesture(minimumDistance: 0, coordinateSpace: .local)
+                        .onChanged { value in
+                            if hypot(value.translation.width, value.translation.height) > 5 {
+                                onDragChanged()
+                            }
+                        }
                         .onEnded { value in
-                            if let key = RemoteLayout.hitKey(at: value.location) {
+                            if hypot(value.translation.width, value.translation.height) > 5 {
+                                onDragEnded()
+                            } else if let key = RemoteLayout.hitKey(at: value.startLocation) {
                                 onSelectKey(key)
                             }
                         }

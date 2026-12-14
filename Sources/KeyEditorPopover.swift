@@ -129,9 +129,23 @@ final class FirstClickNSView: NSView {
     }
 }
 
+// MARK: - Unified Liquid Glass Surface Helper (Guarantees Backing Alpha >= 0.08 So Transparent Window Never Passes Clicks Through)
+
+extension View {
+    func floatingGlassSurface<S: Shape>(in shape: S, colorScheme: ColorScheme) -> some View {
+        let hitAnchor = colorScheme == .dark
+            ? Color(white: 0.14).opacity(0.08)
+            : Color(white: 0.96).opacity(0.08)
+        return self
+            .background(hitAnchor, in: shape)
+            .glassEffect(.regular, in: shape)
+    }
+}
+
 // MARK: - Pure Untinted Liquid Glass Menu Surface & Row
 
 struct FloatingMenuCard<Content: View>: View {
+    @Environment(\.colorScheme) private var colorScheme
     let width: CGFloat
     @ViewBuilder let content: Content
 
@@ -142,7 +156,7 @@ struct FloatingMenuCard<Content: View>: View {
         }
         .padding(6)
         .frame(width: width)
-        .glassEffect(.regular, in: shape)
+        .floatingGlassSurface(in: shape, colorScheme: colorScheme)
     }
 }
 
@@ -194,6 +208,7 @@ struct FloatingMenuRow: View {
 // MARK: - Seamless Direct-on-Window Liquid Glass Key Editor (No Outer Box Wall, No Duplicate Controls)
 
 struct KeyFocusEditorCard: View {
+    @Environment(\.colorScheme) private var colorScheme
     let key: RemoteKey
     let controller: AppController
 
@@ -421,7 +436,10 @@ struct KeyFocusEditorCard: View {
         .padding(.horizontal, 12)
         .frame(maxWidth: .infinity)
         .frame(height: 36)
-        .glassEffect(.regular, in: .rect(cornerRadius: 12, style: .continuous))
+        .floatingGlassSurface(
+            in: RoundedRectangle(cornerRadius: 12, style: .continuous),
+            colorScheme: colorScheme
+        )
         .overlay {
             FirstClickHitButton(cornerRadius: 12, isEnabled: isEnabled, hoverAlpha: 0.07, action: action)
         }

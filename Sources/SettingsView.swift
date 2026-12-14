@@ -120,7 +120,9 @@ struct SettingsView: View {
                 hoveredKey: (hasModalOverlay || hasDropdown) ? nil : ui.hoveredKey,
                 isDimmed: model.isDimmed,
                 onHoverKey: { ui.hoveredKey = (hasModalOverlay || hasDropdown) ? nil : $0 },
-                onSelectKey: { controller.selectKey($0) }
+                onSelectKey: { controller.selectKey($0) },
+                onDragChanged: { controller.updateWindowDrag() },
+                onDragEnded: { controller.endWindowDrag() }
             )
             .scaleEffect(isFocused ? RemoteLayout.focusZoomScale : 1.0)
             .position(targetCenter)
@@ -234,7 +236,7 @@ struct SettingsView: View {
             }
         }
         .frame(width: RemoteLayout.dockWidth, height: RemoteLayout.dockHeight)
-        .glassEffect(.regular, in: .capsule)
+        .floatingGlassSurface(in: Capsule(style: .continuous), colorScheme: colorScheme)
         .animation(reduceMotion ? .easeOut(duration: 0.12) : .easeInOut(duration: 0.18), value: ui.hoveredKey != nil)
     }
 
@@ -486,7 +488,10 @@ struct SettingsView: View {
         }
         .padding(16)
         .frame(width: 236)
-        .glassEffect(.regular, in: .rect(cornerRadius: RemoteLayout.cardCornerRadius, style: .continuous))
+        .floatingGlassSurface(
+            in: RoundedRectangle(cornerRadius: RemoteLayout.cardCornerRadius, style: .continuous),
+            colorScheme: colorScheme
+        )
     }
 
     private func permissionRow(
@@ -573,6 +578,9 @@ struct SettingsView: View {
         }
         .padding(16)
         .frame(width: 232)
-        .glassEffect(.regular, in: .rect(cornerRadius: RemoteLayout.cardCornerRadius, style: .continuous))
+        .floatingGlassSurface(
+            in: RoundedRectangle(cornerRadius: RemoteLayout.cardCornerRadius, style: .continuous),
+            colorScheme: colorScheme
+        )
     }
 }

@@ -97,6 +97,7 @@ final class ShortcutRecorderController {
 }
 
 struct ShortcutRecorderInlineView: View {
+    @Environment(\.colorScheme) private var colorScheme
     let onCancel: () -> Void
 
     var body: some View {
@@ -121,7 +122,10 @@ struct ShortcutRecorderInlineView: View {
         .padding(.trailing, 6)
         .frame(maxWidth: .infinity)
         .frame(height: 36)
-        .glassEffect(.regular, in: .rect(cornerRadius: 12, style: .continuous))
+        .floatingGlassSurface(
+            in: RoundedRectangle(cornerRadius: 12, style: .continuous),
+            colorScheme: colorScheme
+        )
         .overlay(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .strokeBorder(Color.primary.opacity(0.32), lineWidth: 0.9)
