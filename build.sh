@@ -6,8 +6,9 @@ BUILD_DIR="$(mktemp -d /tmp/mic-build.XXXXXX)"
 trap 'rm -rf "$BUILD_DIR"' EXIT
 
 STAGE_APP="$BUILD_DIR/MIC.app"
-INSTALL_DIR="$HOME/Applications"
+INSTALL_DIR="/Applications"
 INSTALL_APP="$INSTALL_DIR/MIC.app"
+LEGACY_APP="$HOME/Applications/MIC.app"
 STAGING_INSTALL="$INSTALL_DIR/.MIC.app.new.$$"
 
 mkdir -p "$STAGE_APP/Contents/MacOS" "$STAGE_APP/Contents/Resources"
@@ -28,7 +29,7 @@ cat <<'PLIST' > "$STAGE_APP/Contents/Info.plist"
     <key>CFBundleExecutable</key>
     <string>MIC</string>
     <key>CFBundleIconFile</key>
-    <string>AppIcon.icns</string>
+    <string>AppIcon</string>
     <key>CFBundleIdentifier</key>
     <string>com.local.MIC</string>
     <key>CFBundleInfoDictionaryVersion</key>
@@ -38,9 +39,9 @@ cat <<'PLIST' > "$STAGE_APP/Contents/Info.plist"
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.3.1</string>
+    <string>0.3.2</string>
     <key>CFBundleVersion</key>
-    <string>4</string>
+    <string>5</string>
     <key>LSMinimumSystemVersion</key>
     <string>27.0</string>
     <key>LSUIElement</key>
@@ -91,15 +92,25 @@ if pgrep -x MIC >/dev/null 2>&1; then
     sleep 0.4
 fi
 
+LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+
+if [[ -d "$LEGACY_APP" ]]; then
+    if [[ -x "$LSREGISTER" ]]; then
+        "$LSREGISTER" -u "$LEGACY_APP" >/dev/null 2>&1 || true
+    fi
+    rm -rf "$LEGACY_APP"
+fi
+
 rm -rf "$INSTALL_APP"
 mv "$STAGING_INSTALL" "$INSTALL_APP"
+chmod -R a+rX "$INSTALL_APP"
 touch "$INSTALL_APP"
 codesign --verify --strict "$INSTALL_APP"
 
-LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 if [[ -x "$LSREGISTER" ]]; then
     "$LSREGISTER" -f "$INSTALL_APP" >/dev/null 2>&1 || true
 fi
+mdimport "$INSTALL_APP" >/dev/null 2>&1 || true
 
 # 清理旧版遗留固定临时目录（若有），避免系统中存在重复 Bundle ID 副本
 rm -rf /tmp/mic-build
