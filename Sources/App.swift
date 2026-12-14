@@ -145,9 +145,7 @@ final class AppController: NSObject, NSWindowDelegate {
 
     private func updateStatusItemButton() {
         guard let button = statusItem?.button else { return }
-        let image = NSImage(systemSymbolName: "av.remote", accessibilityDescription: "MIC")
-        image?.isTemplate = true
-        button.image = image
+        button.image = StatusBarIcon.image
         button.alphaValue = model.isDimmed ? 0.45 : 1.0
         button.toolTip = "MIC · \(model.menuStatusLine)"
 
@@ -247,7 +245,7 @@ final class AppController: NSObject, NSWindowDelegate {
         hosting.sizingOptions = []
 
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: RemoteLayout.panelWidth, height: 452),
+            contentRect: NSRect(x: 0, y: 0, width: RemoteLayout.panelWidth, height: RemoteLayout.panelHeight),
             styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
@@ -270,7 +268,6 @@ final class AppController: NSObject, NSWindowDelegate {
         hostingController = hosting
         mainWindow = window
         alignHeaderToTrafficLights(in: window)
-        syncWindowHeight(animated: false)
         return window
     }
 
@@ -297,37 +294,10 @@ final class AppController: NSObject, NSWindowDelegate {
         }
     }
 
-    /// 显式管理窗口高度：保持窗口顶边固定，向下平滑增减，且不超出屏幕可见区
+    /// 窗口尺寸固定为 RemoteLayout.panelWidth × panelHeight，绝不因切换状态抖动
     func syncWindowHeight(animated: Bool = false) {
-        DispatchQueue.main.async {
-            guard let window = self.mainWindow, let hosting = self.hostingController else { return }
-            self.alignHeaderToTrafficLights(in: window)
-            let measured = hosting.sizeThatFits(in: CGSize(width: RemoteLayout.panelWidth, height: 1200))
-            let targetWidth = RemoteLayout.panelWidth
-            let targetHeight = max(420, ceil(measured.height))
-
-            let oldFrame = window.frame
-            if abs(oldFrame.size.width - targetWidth) < 1 && abs(oldFrame.size.height - targetHeight) < 1 {
-                return
-            }
-
-            var newFrame = NSRect(
-                x: oldFrame.origin.x,
-                y: oldFrame.maxY - targetHeight,
-                width: targetWidth,
-                height: targetHeight
-            )
-            if let screen = window.screen ?? NSScreen.main {
-                let visible = screen.visibleFrame
-                if newFrame.minY < visible.minY {
-                    newFrame.origin.y = visible.minY
-                }
-                if newFrame.maxY > visible.maxY {
-                    newFrame.origin.y = visible.maxY - newFrame.height
-                }
-            }
-            window.setFrame(newFrame, display: true, animate: animated)
-            self.alignHeaderToTrafficLights(in: window)
+        if let window = mainWindow {
+            alignHeaderToTrafficLights(in: window)
         }
     }
 
@@ -359,21 +329,23 @@ final class AppController: NSObject, NSWindowDelegate {
         }
     }
 
-    func toggleEditing(for key: RemoteKey) {
+    func selectKey(_ key: RemoteKey) {
         if ui.editingKey == key {
             closeEditor()
         } else {
             cancelShortcutRecording()
             ui.showResetAllConfirmation = false
             ui.editingKey = key
-            syncWindowHeight()
         }
+    }
+
+    func toggleEditing(for key: RemoteKey) {
+        selectKey(key)
     }
 
     func closeEditor() {
         cancelShortcutRecording()
         ui.editingKey = nil
-        syncWindowHeight()
     }
 
     func clearWindowTransientState() {

@@ -50,7 +50,6 @@ struct RemoteVisualView: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             remoteChassis
-                .drawingGroup()
                 .shadow(
                     color: Color.black.opacity(colorScheme == .dark ? 0.38 : 0.18),
                     radius: 12,
@@ -207,14 +206,17 @@ struct RemoteVisualView: View {
     @ViewBuilder
     private func roundButtonGlyph(for key: RemoteKey, emphasized: Bool) -> some View {
         let fg = Color.white.opacity(emphasized ? 0.96 : 0.72)
+        // Render at 2x font size scaled 0.5x so macro 2.05x close-up stays razor-sharp
         if key == .tv {
             Text("TV")
-                .font(.system(size: 9, weight: .semibold, design: .rounded))
+                .font(.system(size: 18, weight: .semibold, design: .rounded))
                 .foregroundStyle(fg)
+                .scaleEffect(0.5)
         } else {
             Image(systemName: RemoteLayout.symbolName(for: key))
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(key == .power && !emphasized ? Color.red.opacity(0.82) : fg)
+                .font(.system(size: 22, weight: .medium))
+                .foregroundStyle(key == .power && !emphasized ? Color.red.opacity(0.84) : fg)
+                .scaleEffect(0.5)
         }
     }
 
@@ -461,8 +463,9 @@ struct RemoteVisualView: View {
                                             : (upHovered ? Color.white.opacity(0.10) : Color.clear))
                                 )
                             Image(systemName: "plus")
-                                .font(.system(size: 11, weight: .semibold))
+                                .font(.system(size: 22, weight: .semibold))
                                 .foregroundStyle(Color.white.opacity(upPressed || upSelected || upHovered ? 0.96 : 0.72))
+                                .scaleEffect(0.5)
                         }
                         .frame(width: w, height: h / 2)
                         .contentShape(Rectangle())
@@ -485,8 +488,9 @@ struct RemoteVisualView: View {
                                             : (downHovered ? Color.white.opacity(0.10) : Color.clear))
                                 )
                             Image(systemName: "minus")
-                                .font(.system(size: 11, weight: .semibold))
+                                .font(.system(size: 22, weight: .semibold))
                                 .foregroundStyle(Color.white.opacity(downPressed || downSelected || downHovered ? 0.96 : 0.72))
+                                .scaleEffect(0.5)
                         }
                         .frame(width: w, height: h / 2)
                         .contentShape(Rectangle())

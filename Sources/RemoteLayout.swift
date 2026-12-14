@@ -14,26 +14,40 @@ struct MappingGroup: Identifiable {
 }
 
 enum RemoteLayout {
-    // Balanced 624pt stage: 20 + 190 + 32 + 140 + 32 + 190 + 20 = 624
-    static let panelWidth: CGFloat = 624
+    // Fixed window & stage metrics — never resizes, zero jitter
+    // Horizontal: 20 + 198 + 32 + 140 + 32 + 198 + 20 = 640
+    static let panelWidth: CGFloat = 640
+    static let panelHeight: CGFloat = 468
     static let horizontalMargin: CGFloat = 20
     static let headerHeight: CGFloat = 30
-    static let columnWidth: CGFloat = 190
+    static let columnWidth: CGFloat = 198
     static let columnGap: CGFloat = 32
     static let remoteWidth: CGFloat = 140
     static let remoteHeight: CGFloat = 368
-    static let remoteTopY: CGFloat = 8
-    static let stageHeight: CGFloat = 384
+    static let remoteTopY: CGFloat = 6
+    static let stageHeight: CGFloat = 412
     static let rowHeight: CGFloat = 42
+
+    // Action Button close-up focus mode geometry
+    static let focusZoomScale: CGFloat = 2.05
+    static let focusSpotlightCenter = CGPoint(x: 152, y: 196)
+    static let focusEditorWidth: CGFloat = 276
+    static let focusRemoteMaxRightX: CGFloat = 324
 
     // Concentric Liquid Glass radii
     static let windowCornerRadius: CGFloat = 22
     static let cardCornerRadius: CGFloat = 16
+    static let editorCornerRadius: CGFloat = 20
     static let rowHighlightRadius: CGFloat = 11
 
     static let leftColumnX: CGFloat = horizontalMargin
     static let remoteX: CGFloat = horizontalMargin + columnWidth + columnGap
     static let rightColumnX: CGFloat = remoteX + remoteWidth + columnGap
+
+    static let remoteOverviewCenter = CGPoint(
+        x: remoteX + remoteWidth / 2,
+        y: remoteTopY + remoteHeight / 2
+    )
 
     // Remote local coordinates (origin = top-left of 140x368 body)
     static let dpadCenter = CGPoint(x: 70, y: 134)
@@ -87,6 +101,23 @@ enum RemoteLayout {
         case .volumeDown: return CGPoint(x: 100, y: 271)
         case .tv: return CGPoint(x: 100, y: 316)
         }
+    }
+
+    /// 计算遥控器中心在 Action Button 特写态的舞台目标坐标，使被选中按键精准落入左侧特写焦点，且永不与右侧编辑卡重叠
+    static func remoteCenter(for editingKey: RemoteKey?) -> CGPoint {
+        guard let key = editingKey else {
+            return remoteOverviewCenter
+        }
+        let btn = remoteButtonCenter(for: key)
+        let dx = btn.x - remoteWidth / 2
+        let dy = btn.y - remoteHeight / 2
+        let halfZoomedW = (remoteWidth / 2) * focusZoomScale
+        let rawX = focusSpotlightCenter.x - dx * focusZoomScale
+        let clampedX = min(rawX, focusRemoteMaxRightX - halfZoomedW)
+        return CGPoint(
+            x: clampedX,
+            y: focusSpotlightCenter.y - dy * focusZoomScale
+        )
     }
 
     /// 方向盘统一极坐标命中测试（在 110×110 局部坐标系中，圆心为 (55, 55)）
