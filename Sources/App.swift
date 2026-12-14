@@ -4,6 +4,7 @@ import ApplicationServices
 import CoreBluetooth
 import IOKit.hid
 import Observation
+import QuartzCore
 import ServiceManagement
 
 // MARK: - Coordinator Controller
@@ -26,6 +27,8 @@ final class AppController: NSObject, NSWindowDelegate {
     private var mainWindow: NSWindow?
     private var hostingController: NSHostingController<AnyView>?
     private var hasPositionedWindow = false
+    private var preExpandOriginX: CGFloat?
+    private var clampedExpandOriginX: CGFloat?
     private var appObservers: [NSObjectProtocol] = []
     private var permissionPollTimer: Timer?
     private var activeMappingGeneration: UInt64 = 0
@@ -48,7 +51,6 @@ final class AppController: NSObject, NSWindowDelegate {
         }
         configStore.onError = { [weak self] err in
             self?.model.configError = err
-            self?.syncWindowHeight()
         }
         configStore.startWatching()
 
@@ -61,7 +63,6 @@ final class AppController: NSObject, NSWindowDelegate {
         }
         battery.onAuthorizationUpdate = { [weak self] auth in
             self?.model.bluetoothAuth = auth
-            self?.syncWindowHeight()
         }
 
         hidRemote.onOpenStateChange = { [weak self] isOpen, err in
@@ -71,7 +72,6 @@ final class AppController: NSObject, NSWindowDelegate {
             if !isOpen {
                 self.model.mappingState = .permissionMissing
             }
-            self.syncWindowHeight()
         }
         hidRemote.onConnectionChange = { [weak self] connected, uuid in
             self?.handleHIDConnection(connected: connected, uuid: uuid)
@@ -220,8 +220,7 @@ final class AppController: NSObject, NSWindowDelegate {
     func showMainWindow() {
         let window = ensureMainWindow()
         onMenuOrWindowOpened()
-        alignHeaderToTrafficLights(in: window)
-        syncWindowHeight(animated: false)
+        syncWindowSize(animated: false)
         if !hasPositionedWindow {
             window.center()
             hasPositionedWindow = true
@@ -240,20 +239,20 @@ final class AppController: NSObject, NSWindowDelegate {
                 .background(.ultraThinMaterial)
         )
         let hosting = NSHostingController(rootView: rootView)
-        // 禁用系统安全区自动加高，由本控制器按统一标题栏红绿灯中心线（y=26pt）精确对齐
         hosting.safeAreaRegions = []
         hosting.sizingOptions = []
 
+        let initialSize = NSSize(width: RemoteLayout.overviewWidth, height: RemoteLayout.panelHeight)
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: RemoteLayout.panelWidth, height: RemoteLayout.panelHeight),
+            contentRect: NSRect(origin: .zero, size: initialSize),
             styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
         window.contentViewController = hosting
         // setting contentViewController resets window size to hosting.view's initial 0x0 frame;
-        // explicitly restore exact fixed size afterwards
-        window.setContentSize(NSSize(width: RemoteLayout.panelWidth, height: RemoteLayout.panelHeight))
+        // explicitly restore exact portrait overview size afterwards
+        window.setContentSize(initialSize)
         window.title = "MIC"
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
@@ -270,42 +269,61 @@ final class AppController: NSObject, NSWindowDelegate {
 
         hostingController = hosting
         mainWindow = window
-        alignHeaderToTrafficLights(in: window)
         return window
     }
 
-    private func alignHeaderToTrafficLights(in window: NSWindow) {
-        guard let closeBtn = window.standardWindowButton(.closeButton),
-              let zoomBtn = window.standardWindowButton(.zoomButton),
-              let contentView = window.contentView else {
+    /// 立式总览（276×464）与按键特写（548×464）之间平滑横展/收拢，左上角原生红绿灯保持不动
+    func syncWindowSize(animated: Bool = true) {
+        guard let window = mainWindow else { return }
+        let isFocused = (ui.editingKey != nil)
+        let targetContentSize = NSSize(
+            width: isFocused ? RemoteLayout.focusWidth : RemoteLayout.overviewWidth,
+            height: RemoteLayout.panelHeight
+        )
+        let targetFrameSize = window.frameRect(forContentRect: NSRect(origin: .zero, size: targetContentSize)).size
+        var newFrame = window.frame
+        let topY = newFrame.maxY
+        newFrame.size = targetFrameSize
+        newFrame.origin.y = topY - targetFrameSize.height
+
+        if isFocused {
+            let currentOriginX = window.frame.origin.x
+            if let screen = window.screen ?? NSScreen.main {
+                let visible = screen.visibleFrame
+                if newFrame.maxX > visible.maxX - 12 {
+                    let clampedX = max(visible.minX + 12, visible.maxX - 12 - newFrame.width)
+                    if preExpandOriginX == nil {
+                        preExpandOriginX = currentOriginX
+                    }
+                    clampedExpandOriginX = clampedX
+                    newFrame.origin.x = clampedX
+                }
+            }
+        } else {
+            if let savedX = preExpandOriginX,
+               let clampedX = clampedExpandOriginX,
+               abs(window.frame.origin.x - clampedX) < 2 {
+                newFrame.origin.x = savedX
+            }
+            preExpandOriginX = nil
+            clampedExpandOriginX = nil
+        }
+
+        guard abs(window.frame.width - newFrame.width) > 0.5
+            || abs(window.frame.height - newFrame.height) > 0.5
+            || abs(window.frame.origin.x - newFrame.origin.x) > 0.5 else {
             return
         }
-        let closeRect = contentView.convert(closeBtn.bounds, from: closeBtn)
-        let zoomRect = contentView.convert(zoomBtn.bounds, from: zoomBtn)
-        let centerYFromTop: CGFloat = contentView.isFlipped
-            ? closeRect.midY
-            : (contentView.bounds.height - closeRect.midY)
-        if centerYFromTop > 0 && centerYFromTop < 70 {
-            let topPad = max(0, (centerYFromTop - RemoteLayout.headerHeight / 2).rounded())
-            if abs(ui.headerTopPadding - topPad) > 0.25 {
-                ui.headerTopPadding = topPad
-            }
-        }
-        let leading = max(76, ceil(zoomRect.maxX + 15))
-        if abs(ui.headerLeadingInset - leading) > 0.5 {
-            ui.headerLeadingInset = leading
-        }
-    }
 
-    /// 窗口尺寸固定为 RemoteLayout.panelWidth × panelHeight，绝不因切换状态抖动
-    func syncWindowHeight(animated: Bool = false) {
-        guard let window = mainWindow else { return }
-        let target = NSSize(width: RemoteLayout.panelWidth, height: RemoteLayout.panelHeight)
-        if abs(window.contentRect(forFrameRect: window.frame).width - target.width) > 1
-            || abs(window.contentRect(forFrameRect: window.frame).height - target.height) > 1 {
-            window.setContentSize(target)
+        if animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.34
+                ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
+                window.animator().setFrame(newFrame, display: true)
+            }
+        } else {
+            window.setFrame(newFrame, display: true)
         }
-        alignHeaderToTrafficLights(in: window)
     }
 
     func windowWillClose(_ notification: Notification) {
@@ -342,7 +360,9 @@ final class AppController: NSObject, NSWindowDelegate {
         } else {
             cancelShortcutRecording()
             ui.showResetAllConfirmation = false
+            ui.showPermissionSheet = false
             ui.editingKey = key
+            syncWindowSize(animated: true)
         }
     }
 
@@ -352,13 +372,43 @@ final class AppController: NSObject, NSWindowDelegate {
 
     func closeEditor() {
         cancelShortcutRecording()
+        guard ui.editingKey != nil else { return }
         ui.editingKey = nil
+        syncWindowSize(animated: true)
+    }
+
+    func openPermissionSheet() {
+        cancelShortcutRecording()
+        ui.showResetAllConfirmation = false
+        if ui.editingKey != nil {
+            ui.editingKey = nil
+            syncWindowSize(animated: true)
+        }
+        ui.showPermissionSheet = true
+    }
+
+    func dismissPermissionSheet() {
+        ui.showPermissionSheet = false
+        ui.hasDismissedPermissionPromptThisSession = true
+    }
+
+    func handleEscapeKey() {
+        if model.isRecordingShortcut {
+            cancelShortcutRecording()
+        } else if ui.editingKey != nil {
+            closeEditor()
+        } else if ui.showResetAllConfirmation {
+            ui.showResetAllConfirmation = false
+        } else if ui.showPermissionSheet {
+            dismissPermissionSheet()
+        }
     }
 
     func clearWindowTransientState() {
         stopPermissionPolling()
         cancelShortcutRecording()
         ui.resetTransient()
+        syncWindowSize(animated: false)
     }
 
     func updateAction(for key: RemoteKey, slot: BindingSlot, action: KeyAction) {
@@ -393,7 +443,6 @@ final class AppController: NSObject, NSWindowDelegate {
         cancelShortcutRecording()
         ui.showResetAllConfirmation = false
         applyUpdatedConfig(.defaults)
-        syncWindowHeight()
     }
 
     func revealConfigFile() {
@@ -437,7 +486,6 @@ final class AppController: NSObject, NSWindowDelegate {
             model.statusNote = "开机自启设置失败：\(error.localizedDescription)"
         }
         refreshLaunchAtLoginState()
-        syncWindowHeight()
     }
 
     func onMenuOrWindowOpened() {
@@ -445,6 +493,11 @@ final class AppController: NSObject, NSWindowDelegate {
         refreshLaunchAtLoginState()
         battery.refreshIfStale()
         updatePermissionPollingState()
+        if model.shouldShowPermissionBanner
+            && !ui.hasDismissedPermissionPromptThisSession
+            && ui.editingKey == nil {
+            ui.showPermissionSheet = true
+        }
     }
 
     func retryMappingSync() {
@@ -477,7 +530,11 @@ final class AppController: NSObject, NSWindowDelegate {
             || prevAX != model.hasAccessibility
             || prevHIDReady != model.hidReady {
             syncKeyMappingIfNeeded()
-            syncWindowHeight()
+        }
+
+        if !model.shouldShowPermissionBanner {
+            ui.showPermissionSheet = false
+            ui.hasDismissedPermissionPromptThisSession = false
         }
         updatePermissionPollingState()
     }
@@ -584,7 +641,6 @@ final class AppController: NSObject, NSWindowDelegate {
                 controller.gesture.cancelAll()
                 controller.injector.invalidatePending()
             }
-            controller.syncWindowHeight()
         }
         activeMappingGeneration = gen
     }
@@ -662,7 +718,6 @@ final class AppController: NSObject, NSWindowDelegate {
     private func openSystemSettings(_ urlString: String, fallbackHint: String) {
         guard let url = URL(string: urlString), NSWorkspace.shared.open(url) else {
             model.statusNote = fallbackHint
-            syncWindowHeight()
             return
         }
     }

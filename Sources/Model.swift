@@ -525,15 +525,14 @@ final class UIState {
     var hoveredKey: RemoteKey?
     var editingKey: RemoteKey?
     var showResetAllConfirmation: Bool = false
-
-    // Dynamically aligned against actual NSWindow unified-titlebar traffic lights (y ≈ 26pt)
-    var headerTopPadding: CGFloat = 11
-    var headerLeadingInset: CGFloat = 84
+    var showPermissionSheet: Bool = false
+    var hasDismissedPermissionPromptThisSession: Bool = false
 
     func resetTransient() {
         hoveredKey = nil
         editingKey = nil
         showResetAllConfirmation = false
+        showPermissionSheet = false
     }
 }
 

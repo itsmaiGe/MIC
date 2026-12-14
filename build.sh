@@ -67,6 +67,7 @@ swiftc -swift-version 5 -O -parse-as-library \
     -framework ApplicationServices \
     -framework CoreBluetooth \
     -framework IOKit \
+    -framework QuartzCore \
     -framework ServiceManagement \
     "${SWIFT_FILES[@]}" \
     -o "$STAGE_APP/Contents/MacOS/MIC"

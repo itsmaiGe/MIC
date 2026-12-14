@@ -2,29 +2,34 @@ import Foundation
 import CoreGraphics
 
 enum RemoteLayout {
-    // Minimal jewel-like fixed window — pure remote in overview, never resizes
-    static let panelWidth: CGFloat = 580
-    static let panelHeight: CGFloat = 468
-    static let horizontalMargin: CGFloat = 20
-    static let headerHeight: CGFloat = 30
+    // Portrait showcase in overview -> smooth rightward expansion in focus mode
+    static let overviewWidth: CGFloat = 276
+    static let focusWidth: CGFloat = 548
+    static let panelHeight: CGFloat = 464
+
     static let remoteWidth: CGFloat = 140
     static let remoteHeight: CGFloat = 368
-    static let remoteTopY: CGFloat = 6
-    static let stageHeight: CGFloat = 412
+    static let remoteTopY: CGFloat = 38
+    static let bottomDockCenterY: CGFloat = 435
 
     // Action Button close-up focus mode geometry (full remote width stays 100% unclipped)
-    static let focusZoomScale: CGFloat = 1.74
-    static let focusEditorWidth: CGFloat = 264
-    static let focusSpotlightY: CGFloat = 196
+    static let focusZoomScale: CGFloat = 1.66
+    static let focusEditorWidth: CGFloat = 250
+    static let focusEditorTrailingMargin: CGFloat = 16
+    static let focusSpotlightY: CGFloat = 234
 
     // Concentric Liquid Glass radii
     static let windowCornerRadius: CGFloat = 22
     static let editorCornerRadius: CGFloat = 20
 
     static let remoteOverviewCenter = CGPoint(
-        x: panelWidth / 2,
+        x: overviewWidth / 2,
         y: remoteTopY + remoteHeight / 2
     )
+
+    static var focusEditorCenterX: CGFloat {
+        focusWidth - focusEditorTrailingMargin - focusEditorWidth / 2
+    }
 
     // Remote local coordinates (origin = top-left of 140x368 body)
     static let dpadCenter = CGPoint(x: 70, y: 134)
@@ -55,7 +60,7 @@ enum RemoteLayout {
         }
     }
 
-    /// 针对每颗按键的 iOS Action Button 风格微倾斜 3D 视角（单位：度）
+    /// 针对每颗按键的微倾斜 3D 视角（单位：度）
     static func focusTilt(for key: RemoteKey?) -> (pitch: Double, yaw: Double, roll: Double) {
         guard let key else { return (0, 0, 0) }
         switch key {
@@ -75,7 +80,7 @@ enum RemoteLayout {
         }
     }
 
-    /// 遥控器在特写态的中心坐标：左右双向严格限位，确保无论点左侧键还是右侧键都完整展示整段机身、绝不被截半
+    /// 遥控器在特写态的中心坐标：与总览中心（x=138）几乎原地放大微倾，左右双向安全限位，绝不被截断
     static func remoteCenter(for editingKey: RemoteKey?) -> CGPoint {
         guard let key = editingKey else {
             return remoteOverviewCenter
@@ -84,18 +89,18 @@ enum RemoteLayout {
         let dx = btn.x - remoteWidth / 2
         let dy = btn.y - remoteHeight / 2
 
-        let halfW = (remoteWidth / 2) * focusZoomScale   // ~121.8
-        let halfH = (remoteHeight / 2) * focusZoomScale  // ~320.2
+        let halfW = (remoteWidth / 2) * focusZoomScale   // ~116.2
+        let halfH = (remoteHeight / 2) * focusZoomScale  // ~305.4
 
-        // 左侧视觉舞台宽 286pt（编辑卡从 x=296 开始）；左右各留安全边距
-        let minCenterX = 24 + halfW                      // ~145.8（左缘永不 < 24pt）
-        let maxCenterX = 282 - halfW                     // ~160.2（右缘永不 > 282pt）
-        let idealX = 153 - dx * 0.28
+        // 左侧视觉舞台宽 276pt（编辑卡从 x=282 开始）；左右各留安全边距
+        let minCenterX = 20 + halfW                      // ~136.2（左缘永不 < 20pt）
+        let maxCenterX = 266 - halfW                     // ~149.8（右缘含厚度挤出不碰编辑卡）
+        let idealX = 143 - dx * 0.24
         let centerX = min(max(idealX, minCenterX), maxCenterX)
 
-        // 垂直方向平滑聚焦对应区域，同时上下两端温和限位让机身顶/底圆角自然呈现
-        let minCenterY = (stageHeight - 54) - halfH      // 下端键（菜单/TV）露出完整圆润底边
-        let maxCenterY = 58 + halfH                      // 上端键（电源/语音）露出完整圆润顶边
+        // 垂直方向平滑聚焦对应区域，上端避开系统红绿灯（y=33），下端露出圆润底边
+        let minCenterY = (panelHeight - 44) - halfH      // 下端键（菜单/TV）底边停在 y=420
+        let maxCenterY = 56 + halfH                      // 上端键（电源/语音）顶边停在 y=56
         let idealY = focusSpotlightY - dy * focusZoomScale
         let centerY = min(max(idealY, minCenterY), maxCenterY)
 
