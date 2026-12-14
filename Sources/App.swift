@@ -3,11 +3,12 @@ import AppKit
 import ApplicationServices
 import CoreBluetooth
 import IOKit.hid
+import Observation
 import ServiceManagement
 
 // MARK: - Coordinator Controller
 
-final class AppController {
+final class AppController: NSObject, NSWindowDelegate {
     static let shared = AppController()
 
     let model = AppModel()
@@ -21,6 +22,9 @@ final class AppController {
     private let battery = BatteryMonitor()
     private let recorder = ShortcutRecorderController()
 
+    private var statusItem: NSStatusItem?
+    private var mainWindow: NSWindow?
+    private var hasPositionedWindow = false
     private var appObservers: [NSObjectProtocol] = []
     private var didStart = false
 
@@ -58,6 +62,8 @@ final class AppController {
         refreshPermissions()
         refreshLaunchAtLoginState()
         setupAppActivityObservers()
+        setupStatusItem()
+        observeStatusItemAppearance()
 
         hidRemote.start()
     }
@@ -70,9 +76,160 @@ final class AppController {
         hidRemote.stop()
         keyMapper.clearSync()
 
+        if let item = statusItem {
+            NSStatusBar.system.removeStatusItem(item)
+            statusItem = nil
+        }
+
         let nc = NotificationCenter.default
         for obs in appObservers { nc.removeObserver(obs) }
         appObservers.removeAll()
+    }
+
+    // MARK: - Status Bar & Independent Window
+
+    private func setupStatusItem() {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        if let button = item.button {
+            button.target = self
+            button.action = #selector(handleStatusItemClick(_:))
+            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+            button.toolTip = "MIC"
+        }
+        statusItem = item
+        updateStatusItemButton()
+    }
+
+    private func observeStatusItemAppearance() {
+        withObservationTracking {
+            _ = model.isDimmed
+            _ = model.isLowBattery
+            _ = model.batteryLevel
+            _ = model.menuStatusLine
+        } onChange: { [weak self] in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.updateStatusItemButton()
+                self.observeStatusItemAppearance()
+            }
+        }
+    }
+
+    private func updateStatusItemButton() {
+        guard let button = statusItem?.button else { return }
+        let image = NSImage(systemSymbolName: "av.remote", accessibilityDescription: "MIC")
+        image?.isTemplate = true
+        button.image = image
+        button.alphaValue = model.isDimmed ? 0.45 : 1.0
+        button.toolTip = "MIC · \(model.menuStatusLine)"
+
+        if model.isLowBattery, let level = model.batteryLevel {
+            button.title = " \(level)%"
+            button.imagePosition = .imageLeading
+        } else {
+            button.title = ""
+            button.imagePosition = .imageOnly
+        }
+    }
+
+    @objc private func handleStatusItemClick(_ sender: NSStatusBarButton) {
+        let event = NSApp.currentEvent
+        if event?.type == .rightMouseUp || (event?.modifierFlags.contains(.control) == true) {
+            showStatusContextMenu(from: sender)
+        } else {
+            toggleMainWindow()
+        }
+    }
+
+    private func showStatusContextMenu(from button: NSStatusBarButton) {
+        let menu = NSMenu()
+        let statusEntry = NSMenuItem(title: model.menuStatusLine, action: nil, keyEquivalent: "")
+        statusEntry.isEnabled = false
+        menu.addItem(statusEntry)
+        menu.addItem(.separator())
+
+        let openItem = NSMenuItem(title: "打开 MIC", action: #selector(menuOpenWindow), keyEquivalent: "")
+        openItem.target = self
+        menu.addItem(openItem)
+
+        let pauseTitle = model.isPaused ? "恢复映射" : "暂停映射"
+        let pauseItem = NSMenuItem(title: pauseTitle, action: #selector(menuTogglePause), keyEquivalent: "")
+        pauseItem.target = self
+        menu.addItem(pauseItem)
+
+        menu.addItem(.separator())
+
+        let quitItem = NSMenuItem(title: "退出 MIC", action: #selector(menuQuit), keyEquivalent: "q")
+        quitItem.target = self
+        menu.addItem(quitItem)
+
+        statusItem?.menu = menu
+        button.performClick(nil)
+        statusItem?.menu = nil
+    }
+
+    @objc private func menuOpenWindow() {
+        showMainWindow()
+    }
+
+    @objc private func menuTogglePause() {
+        togglePause()
+    }
+
+    @objc private func menuQuit() {
+        quitApp()
+    }
+
+    func toggleMainWindow() {
+        if let window = mainWindow, window.isVisible, NSApp.isActive, window.isKeyWindow {
+            window.orderOut(nil)
+            clearWindowTransientState()
+        } else {
+            showMainWindow()
+        }
+    }
+
+    func showMainWindow() {
+        let window = ensureMainWindow()
+        onMenuOrWindowOpened()
+        if !hasPositionedWindow {
+            window.center()
+            hasPositionedWindow = true
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    private func ensureMainWindow() -> NSWindow {
+        if let existing = mainWindow {
+            return existing
+        }
+
+        let rootView = SettingsView(controller: self)
+            .background(.thinMaterial)
+            .ignoresSafeArea(.container, edges: .top)
+
+        let hosting = NSHostingController(rootView: rootView)
+        hosting.sizingOptions = [.preferredContentSize]
+
+        let window = NSWindow(contentViewController: hosting)
+        window.title = "MIC"
+        window.styleMask = [.titled, .closable, .miniaturizable, .fullSizeContentView]
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        window.isMovableByWindowBackground = true
+        window.isReleasedWhenClosed = false
+        window.backgroundColor = .clear
+        window.isOpaque = false
+        window.standardWindowButton(.zoomButton)?.isEnabled = false
+        window.delegate = self
+
+        mainWindow = window
+        return window
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        clearWindowTransientState()
     }
 
     // MARK: - User Actions
@@ -158,6 +315,7 @@ final class AppController {
     func startShortcutRecording(for key: RemoteKey, slot: BindingSlot) {
         gesture.cancelAll()
         NSApp.activate(ignoringOtherApps: true)
+        mainWindow?.makeKeyAndOrderFront(nil)
         let target = RecorderTarget(key: key, slot: slot)
         model.recorderTarget = target
         recorder.start(
@@ -316,11 +474,16 @@ final class AppController {
     }
 }
 
-// MARK: - App Lifecycle Delegate
+// MARK: - App Lifecycle & Main Entry
 
 final class AppLifecycleDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.setActivationPolicy(.accessory)
         AppController.shared.startIfNeeded()
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        false
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -328,31 +491,12 @@ final class AppLifecycleDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
-// MARK: - SwiftUI Entry
-
 @main
-struct MICApp: App {
-    @NSApplicationDelegateAdaptor(AppLifecycleDelegate.self) private var appDelegate
-
-    let controller = AppController.shared
-
-    init() {
-        controller.startIfNeeded()
-    }
-
-    var body: some Scene {
-        MenuBarExtra {
-            SettingsView(controller: controller)
-        } label: {
-            HStack(spacing: 3) {
-                Image(systemName: "av.remote")
-                    .opacity(controller.model.isDimmed ? 0.45 : 1.0)
-                if controller.model.isLowBattery, let level = controller.model.batteryLevel {
-                    Text("\(level)%")
-                        .font(.system(size: 11, weight: .medium).monospacedDigit())
-                }
-            }
-        }
-        .menuBarExtraStyle(.window)
+enum MICMain {
+    static func main() {
+        let app = NSApplication.shared
+        let delegate = AppLifecycleDelegate()
+        app.delegate = delegate
+        app.run()
     }
 }

@@ -47,7 +47,7 @@ struct SettingsView: View {
                     .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
         }
-        .padding(.top, 12)
+        .padding(.top, 10)
         .padding(.bottom, 14)
         .frame(width: RemoteLayout.panelWidth)
         .animation(.easeOut(duration: 0.16), value: ui.editingKey)
@@ -65,6 +65,10 @@ struct SettingsView: View {
 
     private func headerBar(model: AppModel, ui: UIState) -> some View {
         HStack(spacing: 12) {
+            // Leave room for macOS traffic-light window buttons on the top-left
+            Spacer()
+                .frame(width: 58)
+
             Text("MIC")
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(.primary)
