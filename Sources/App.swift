@@ -355,6 +355,7 @@ final class AppController: NSObject, NSWindowDelegate {
     }
 
     func selectKey(_ key: RemoteKey) {
+        ui.closeDropdown()
         if ui.editingKey == key {
             closeEditor()
         } else {
@@ -372,6 +373,7 @@ final class AppController: NSObject, NSWindowDelegate {
 
     func closeEditor() {
         cancelShortcutRecording()
+        ui.closeDropdown()
         guard ui.editingKey != nil else { return }
         ui.editingKey = nil
         syncWindowSize(animated: true)
@@ -379,6 +381,7 @@ final class AppController: NSObject, NSWindowDelegate {
 
     func openPermissionSheet() {
         cancelShortcutRecording()
+        ui.closeDropdown()
         ui.showResetAllConfirmation = false
         if ui.editingKey != nil {
             ui.editingKey = nil
@@ -392,9 +395,34 @@ final class AppController: NSObject, NSWindowDelegate {
         ui.hasDismissedPermissionPromptThisSession = true
     }
 
+    func toggleDockMoreMenu() {
+        if ui.activeDropdown == .dockMore {
+            ui.closeDropdown()
+        } else {
+            ui.activeSubmenu = nil
+            ui.activeDropdown = .dockMore
+        }
+    }
+
+    func toggleActionDropdown(for key: RemoteKey, slot: BindingSlot) {
+        let target: ActiveDropdown = .actionPicker(key: key, slot: slot)
+        if ui.activeDropdown == target {
+            ui.closeDropdown()
+        } else {
+            ui.activeSubmenu = nil
+            ui.activeDropdown = target
+        }
+    }
+
     func handleEscapeKey() {
         if model.isRecordingShortcut {
             cancelShortcutRecording()
+        } else if ui.activeDropdown != nil {
+            if ui.activeSubmenu != nil {
+                ui.activeSubmenu = nil
+            } else {
+                ui.closeDropdown()
+            }
         } else if ui.editingKey != nil {
             closeEditor()
         } else if ui.showResetAllConfirmation {
@@ -551,7 +579,10 @@ final class AppController: NSObject, NSWindowDelegate {
     }
 
     func openAccessibilitySettings() {
-        // 主动请求 CGEvent 发送权限，并打开系统设置中的“设备控制和数据访问（辅助功能）”
+        // 先通过 AXIsProcessTrustedWithOptions(prompt: true) 同步把本 App 注册进「设备控制和数据访问（辅助功能）」列表，
+        // 同时请求 CGEvent 发送权限，避免列表里压根看不到 MIC
+        let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+        _ = AXIsProcessTrustedWithOptions(opts)
         _ = CGRequestPostEventAccess()
         openSystemSettings(
             "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",

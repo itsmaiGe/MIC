@@ -1,4 +1,5 @@
 import SwiftUI
+import QuartzCore
 
 // MARK: - D-Pad Sector Drawing Shape (Pure Artwork Only)
 
@@ -18,7 +19,44 @@ private struct AnnularSector: Shape {
     }
 }
 
-// MARK: - Sculpted Vector RC003 Remote
+// MARK: - Unified True-3D Perspective Projection (Single Matrix: Chassis + Icons Deform Together)
+
+struct PerspectiveTiltEffect: GeometryEffect {
+    var yaw: Double
+    var pitch: Double
+    var roll: Double
+    var anchor: UnitPoint
+
+    var animatableData: AnimatablePair<Double, AnimatablePair<Double, Double>> {
+        get { AnimatablePair(yaw, AnimatablePair(pitch, roll)) }
+        set {
+            yaw = newValue.first
+            pitch = newValue.second.first
+            roll = newValue.second.second
+        }
+    }
+
+    func effectValue(size: CGSize) -> ProjectionTransform {
+        guard abs(yaw) > 0.01 || abs(pitch) > 0.01 || abs(roll) > 0.01 else {
+            return ProjectionTransform(.identity)
+        }
+        let ax = size.width * anchor.x
+        let ay = size.height * anchor.y
+
+        var rot = CATransform3DIdentity
+        rot.m34 = -1.0 / 560.0
+        rot = CATransform3DRotate(rot, CGFloat(yaw * .pi / 180.0), 0, 1, 0)
+        rot = CATransform3DRotate(rot, CGFloat(pitch * .pi / 180.0), 1, 0, 0)
+        rot = CATransform3DRotate(rot, CGFloat(roll * .pi / 180.0), 0, 0, 1)
+
+        let toOrigin = CATransform3DMakeTranslation(-ax, -ay, 0)
+        let back = CATransform3DMakeTranslation(ax, ay, 0)
+        let combined = CATransform3DConcat(CATransform3DConcat(toOrigin, rot), back)
+        return ProjectionTransform(combined)
+    }
+}
+
+// MARK: - Sculpted Matte Black Vector RC003 Remote (Unified Rigid 3D Surface + Hit Layer)
 
 struct RemoteVisualView: View {
     @Environment(\.colorScheme) private var colorScheme
@@ -52,7 +90,6 @@ struct RemoteVisualView: View {
         let tilt = RemoteLayout.focusTilt(for: key)
         let yawRad = tilt.yaw * .pi / 180.0
         let pitchRad = tilt.pitch * .pi / 180.0
-        // Reveals sleek matte/metallic side thickness opposite the tilt direction
         return CGSize(
             width: -sin(yawRad) * 16.0,
             height: sin(pitchRad) * 12.0
@@ -61,40 +98,103 @@ struct RemoteVisualView: View {
 
     var body: some View {
         let sideOffset = focusSideOffset
-        ZStack(alignment: .topLeading) {
-            // Subtle extruded side-edge silhouette (only reveals when tilted in Focus Mode)
-            if abs(sideOffset.width) > 0.2 || abs(sideOffset.height) > 0.2 {
-                sideThicknessExtrusion(offset: sideOffset)
+        // Extra padding around 140x368 so side thickness extrusion & drop shadow never clip inside drawingGroup
+        let padX: CGFloat = 28
+        let padY: CGFloat = 28
+
+        ZStack {
+            // 1. Flattened 2x supersampled Metal plane: chassis + side wall + ALL 13 button icons
+            //    deform together under the exact same 3D perspective matrix with zero flat-floating glyphs.
+            ZStack(alignment: .topLeading) {
+                if abs(sideOffset.width) > 0.2 || abs(sideOffset.height) > 0.2 {
+                    sideThicknessExtrusion(offset: sideOffset)
+                        .offset(x: padX, y: padY)
+                }
+
+                remoteChassis
+                    .shadow(
+                        color: Color.black.opacity(colorScheme == .dark ? 0.42 : 0.20),
+                        radius: editingKey != nil ? 14 : 11,
+                        x: sideOffset.width * 0.55,
+                        y: editingKey != nil ? 9 : 6
+                    )
+                    .offset(x: padX, y: padY)
+
+                // All 13 button faces & icons fused onto the exact same front plane
+                ZStack(alignment: .topLeading) {
+                    roundButtonArtwork(.power, center: RemoteLayout.remoteButtonCenter(for: .power))
+                    roundButtonArtwork(.voice, center: RemoteLayout.remoteButtonCenter(for: .voice))
+
+                    ZStack {
+                        wheelArtwork
+                        okArtwork
+                    }
+                    .frame(width: RemoteLayout.dpadFrameSize, height: RemoteLayout.dpadFrameSize)
+                    .position(RemoteLayout.dpadCenter)
+
+                    roundButtonArtwork(.back, center: RemoteLayout.remoteButtonCenter(for: .back))
+                    roundButtonArtwork(.home, center: RemoteLayout.remoteButtonCenter(for: .home))
+                    roundButtonArtwork(.menu, center: RemoteLayout.remoteButtonCenter(for: .menu))
+
+                    volumeRockerArtwork
+                        .position(
+                            x: RemoteLayout.volumeRockerRect.midX,
+                            y: RemoteLayout.volumeRockerRect.midY
+                        )
+
+                    roundButtonArtwork(.tv, center: RemoteLayout.remoteButtonCenter(for: .tv))
+                }
+                .frame(width: RemoteLayout.remoteWidth, height: RemoteLayout.remoteHeight, alignment: .topLeading)
+                .offset(x: padX, y: padY)
             }
+            .frame(
+                width: RemoteLayout.remoteWidth + padX * 2,
+                height: RemoteLayout.remoteHeight + padY * 2,
+                alignment: .topLeading
+            )
+            // 2x supersampling before Metal rasterization keeps macro 1.66x zoom razor-sharp
+            .scaleEffect(2.0)
+            .frame(
+                width: (RemoteLayout.remoteWidth + padX * 2) * 2,
+                height: (RemoteLayout.remoteHeight + padY * 2) * 2
+            )
+            .drawingGroup(opaque: false)
+            .scaleEffect(0.5)
+            .frame(
+                width: RemoteLayout.remoteWidth + padX * 2,
+                height: RemoteLayout.remoteHeight + padY * 2
+            )
+            .allowsHitTesting(false)
 
-            remoteChassis
-                .shadow(
-                    color: Color.black.opacity(colorScheme == .dark ? 0.42 : 0.20),
-                    radius: editingKey != nil ? 16 : 12,
-                    x: sideOffset.width * 0.6,
-                    y: editingKey != nil ? 10 : 6
+            // 2. Unified 13-key hit-testing layer in exact 140x368 local coordinates (inverse-projected automatically)
+            Color.clear
+                .frame(width: RemoteLayout.remoteWidth, height: RemoteLayout.remoteHeight)
+                .contentShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+                .onContinuousHover(coordinateSpace: .local) { phase in
+                    switch phase {
+                    case .active(let point):
+                        let hit = RemoteLayout.hitKey(at: point)
+                        if hoveredKey != hit {
+                            onHoverKey(hit)
+                        }
+                    case .ended:
+                        if hoveredKey != nil {
+                            onHoverKey(nil)
+                        }
+                    }
+                }
+                .gesture(
+                    SpatialTapGesture(coordinateSpace: .local)
+                        .onEnded { value in
+                            if let key = RemoteLayout.hitKey(at: value.location) {
+                                onSelectKey(key)
+                            }
+                        }
                 )
-
-            roundButton(.power, center: RemoteLayout.remoteButtonCenter(for: .power))
-            roundButton(.voice, center: RemoteLayout.remoteButtonCenter(for: .voice))
-
-            // 方向环与 OK 键使用统一固定极坐标命中层，彻底消除重叠扇形抢事件
-            unifiedWheel
-                .position(RemoteLayout.dpadCenter)
-
-            roundButton(.back, center: RemoteLayout.remoteButtonCenter(for: .back))
-            roundButton(.home, center: RemoteLayout.remoteButtonCenter(for: .home))
-            roundButton(.menu, center: RemoteLayout.remoteButtonCenter(for: .menu))
-
-            volumeRocker
-                .position(
-                    x: RemoteLayout.volumeRockerRect.midX,
-                    y: RemoteLayout.volumeRockerRect.midY
-                )
-
-            roundButton(.tv, center: RemoteLayout.remoteButtonCenter(for: .tv))
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("小米蓝牙遥控器")
         }
-        .frame(width: RemoteLayout.remoteWidth, height: RemoteLayout.remoteHeight, alignment: .topLeading)
+        .frame(width: RemoteLayout.remoteWidth, height: RemoteLayout.remoteHeight)
         .opacity(isDimmed ? 0.72 : 1.0)
         .animation(.easeOut(duration: 0.18), value: isDimmed)
     }
@@ -105,7 +205,6 @@ struct RemoteVisualView: View {
         let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
         let isLeftSideExposed = offset.width < 0
         return ZStack {
-            // Smooth multi-step depth extrusion (zero corner ridges at macro zoom)
             ForEach([1.0, 0.86, 0.72, 0.58, 0.44, 0.30, 0.16], id: \.self) { t in
                 shape
                     .fill(
@@ -140,7 +239,6 @@ struct RemoteVisualView: View {
                     .offset(x: offset.width * t, y: offset.height * t)
             }
         }
-        .allowsHitTesting(false)
     }
 
     // MARK: - Chassis
@@ -190,85 +288,67 @@ struct RemoteVisualView: View {
             .frame(width: RemoteLayout.remoteWidth, height: RemoteLayout.remoteHeight)
     }
 
-    // MARK: - Round Button
+    // MARK: - Round Button Artwork
 
-    private func roundButton(_ key: RemoteKey, center: CGPoint) -> some View {
+    private func roundButtonArtwork(_ key: RemoteKey, center: CGPoint) -> some View {
         let pressed = pressedKeys.contains(key)
         let selected = (editingKey == key)
         let hovered = (hoveredKey == key)
         let size = RemoteLayout.roundButtonDiameter
 
-        return Button {
-            onSelectKey(key)
-        } label: {
-            ZStack {
-                Circle()
-                    .fill(Color.black.opacity(0.42))
-                    .frame(width: size + 2, height: size + 2)
+        return ZStack {
+            Circle()
+                .fill(Color.black.opacity(0.42))
+                .frame(width: size + 2, height: size + 2)
 
-                Circle()
-                    .fill(
-                        RadialGradient(
-                            colors: [
-                                Color(white: pressed ? 0.18 : (hovered ? 0.33 : 0.27)),
-                                Color(white: pressed ? 0.12 : (hovered ? 0.22 : 0.18)),
-                            ],
-                            center: UnitPoint(x: 0.38, y: 0.32),
-                            startRadius: 1,
-                            endRadius: size * 0.65
+            Circle()
+                .fill(
+                    RadialGradient(
+                        colors: [
+                            Color(white: pressed ? 0.18 : (hovered ? 0.33 : 0.27)),
+                            Color(white: pressed ? 0.12 : (hovered ? 0.22 : 0.18)),
+                        ],
+                        center: UnitPoint(x: 0.38, y: 0.32),
+                        startRadius: 1,
+                        endRadius: size * 0.65
+                    )
+                )
+                .frame(width: size, height: size)
+                .overlay(
+                    Circle()
+                        .strokeBorder(
+                            LinearGradient(
+                                colors: [
+                                    Color.white.opacity(pressed ? 0.08 : 0.24),
+                                    Color.black.opacity(0.40),
+                                ],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            ),
+                            lineWidth: 0.8
                         )
-                    )
-                    .frame(width: size, height: size)
-                    .overlay(
-                        Circle()
-                            .strokeBorder(
-                                LinearGradient(
-                                    colors: [
-                                        Color.white.opacity(pressed ? 0.08 : 0.24),
-                                        Color.black.opacity(0.40),
-                                    ],
-                                    startPoint: .top,
-                                    endPoint: .bottom
-                                ),
-                                lineWidth: 0.8
-                            )
-                    )
-                    .overlay(
-                        Circle()
-                            .fill(Color.accentColor.opacity(pressed ? 0.30 : (selected ? 0.18 : 0)))
-                    )
-                    .overlay(
-                        Circle()
-                            .strokeBorder(
-                                Color.accentColor.opacity(pressed ? 0.95 : (selected ? 0.85 : 0)),
-                                lineWidth: pressed || selected ? 1.5 : 0
-                            )
-                    )
+                )
+                .overlay(
+                    Circle()
+                        .fill(Color.accentColor.opacity(pressed ? 0.30 : (selected ? 0.18 : 0)))
+                )
+                .overlay(
+                    Circle()
+                        .strokeBorder(
+                            Color.accentColor.opacity(pressed ? 0.95 : (selected ? 0.85 : 0)),
+                            lineWidth: pressed || selected ? 1.5 : 0
+                        )
+                )
 
-                roundButtonGlyph(for: key, emphasized: pressed || selected || hovered)
-            }
-            .scaleEffect(pressed && !reduceMotion ? 0.94 : 1.0)
-            .animation(.easeOut(duration: pressed ? 0.1 : 0.2), value: pressed)
-            .animation(.easeOut(duration: 0.12), value: selected)
-            .animation(.easeOut(duration: 0.1), value: hovered)
+            roundButtonGlyph(for: key, emphasized: pressed || selected || hovered)
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(key.displayName)
-        .contentShape(Circle())
-        .onHover { inside in
-            if inside {
-                onHoverKey(key)
-            } else if hoveredKey == key {
-                onHoverKey(nil)
-            }
-        }
+        .scaleEffect(pressed && !reduceMotion ? 0.94 : 1.0)
         .position(center)
     }
 
     @ViewBuilder
     private func roundButtonGlyph(for key: RemoteKey, emphasized: Bool) -> some View {
         let fg = Color.white.opacity(emphasized ? 0.96 : 0.72)
-        // Render at 2x font size scaled 0.5x so macro 2.05x close-up stays razor-sharp
         if key == .tv {
             Text("TV")
                 .font(.system(size: 18, weight: .semibold, design: .rounded))
@@ -282,51 +362,7 @@ struct RemoteVisualView: View {
         }
     }
 
-    // MARK: - Unified D-Pad + OK Wheel (Single Polar Hit Layer)
-
-    private var unifiedWheel: some View {
-        let frameSize = RemoteLayout.dpadFrameSize
-        return ZStack {
-            wheelArtwork
-                .allowsHitTesting(false)
-
-            okArtwork
-                .allowsHitTesting(false)
-
-            // 唯一且不随按压倾斜的交互命中层
-            Color.clear
-                .frame(width: frameSize, height: frameSize)
-                .contentShape(Circle())
-                .onContinuousHover(coordinateSpace: .local) { phase in
-                    switch phase {
-                    case .active(let point):
-                        let hit = RemoteLayout.wheelKey(at: point)
-                        if let hit {
-                            if hoveredKey != hit {
-                                onHoverKey(hit)
-                            }
-                        } else if let current = hoveredKey, RemoteLayout.wheelKeys.contains(current) {
-                            onHoverKey(nil)
-                        }
-                    case .ended:
-                        if let current = hoveredKey, RemoteLayout.wheelKeys.contains(current) {
-                            onHoverKey(nil)
-                        }
-                    }
-                }
-                .gesture(
-                    SpatialTapGesture(coordinateSpace: .local)
-                        .onEnded { value in
-                            if let key = RemoteLayout.wheelKey(at: value.location) {
-                                onSelectKey(key)
-                            }
-                        }
-                )
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("方向盘与确认键")
-        }
-        .frame(width: frameSize, height: frameSize)
-    }
+    // MARK: - D-Pad + OK Artwork
 
     private var wheelArtwork: some View {
         let outer = RemoteLayout.dpadOuterDiameter
@@ -385,7 +421,6 @@ struct RemoteVisualView: View {
             axis: (x: tilt.x, y: tilt.y, z: 0),
             perspective: 0.5
         )
-        .animation(.easeOut(duration: 0.14), value: tilt.angle)
     }
 
     private func dpadSectorArtwork(
@@ -427,9 +462,6 @@ struct RemoteVisualView: View {
                 .offset(dotOffset)
         }
         .frame(width: RemoteLayout.dpadOuterDiameter, height: RemoteLayout.dpadOuterDiameter)
-        .animation(.easeOut(duration: pressed ? 0.1 : 0.2), value: pressed)
-        .animation(.easeOut(duration: 0.12), value: selected)
-        .animation(.easeOut(duration: 0.1), value: hovered)
     }
 
     private var okArtwork: some View {
@@ -478,14 +510,11 @@ struct RemoteVisualView: View {
                     )
             )
             .scaleEffect(pressed && !reduceMotion ? 0.96 : 1.0)
-            .animation(.easeOut(duration: pressed ? 0.1 : 0.2), value: pressed)
-            .animation(.easeOut(duration: 0.12), value: selected)
-            .animation(.easeOut(duration: 0.1), value: hovered)
     }
 
-    // MARK: - Volume Rocker Capsule
+    // MARK: - Volume Rocker Artwork
 
-    private var volumeRocker: some View {
+    private var volumeRockerArtwork: some View {
         let w = RemoteLayout.volumeRockerRect.width
         let h = RemoteLayout.volumeRockerRect.height
         let upPressed = pressedKeys.contains(.volumeUp)
@@ -496,11 +525,11 @@ struct RemoteVisualView: View {
         let downHovered = (hoveredKey == .volumeDown)
 
         return ZStack {
-            Capsule(style: .continuous)
+            Capsule(style: .circular)
                 .fill(Color.black.opacity(0.44))
                 .frame(width: w + 2, height: h + 2)
 
-            Capsule(style: .continuous)
+            Capsule(style: .circular)
                 .fill(
                     LinearGradient(
                         colors: [
@@ -530,15 +559,6 @@ struct RemoteVisualView: View {
                                 .scaleEffect(0.5)
                         }
                         .frame(width: w, height: h / 2)
-                        .contentShape(Rectangle())
-                        .onTapGesture { onSelectKey(.volumeUp) }
-                        .onHover { inside in
-                            if inside {
-                                onHoverKey(.volumeUp)
-                            } else if hoveredKey == .volumeUp {
-                                onHoverKey(nil)
-                            }
-                        }
 
                         ZStack {
                             Rectangle()
@@ -555,23 +575,23 @@ struct RemoteVisualView: View {
                                 .scaleEffect(0.5)
                         }
                         .frame(width: w, height: h / 2)
-                        .contentShape(Rectangle())
-                        .onTapGesture { onSelectKey(.volumeDown) }
-                        .onHover { inside in
-                            if inside {
-                                onHoverKey(.volumeDown)
-                            } else if hoveredKey == .volumeDown {
-                                onHoverKey(nil)
-                            }
-                        }
                     }
-                    .clipShape(Capsule(style: .continuous))
+                    .clipShape(Capsule(style: .circular))
                 )
                 .overlay(
-                    Capsule(style: .continuous)
+                    Capsule(style: .circular)
                         .strokeBorder(
                             Color.white.opacity(0.22),
                             lineWidth: 0.8
+                        )
+                )
+                .overlay(
+                    Capsule(style: .circular)
+                        .strokeBorder(
+                            Color.accentColor.opacity(
+                                (upPressed || downPressed) ? 0.94 : ((upSelected || downSelected) ? 0.82 : 0)
+                            ),
+                            lineWidth: (upPressed || downPressed || upSelected || downSelected) ? 1.5 : 0
                         )
                 )
         }
@@ -580,7 +600,5 @@ struct RemoteVisualView: View {
             axis: (x: 1, y: 0, z: 0),
             perspective: 0.5
         )
-        .animation(.easeOut(duration: 0.14), value: volumeTilt)
-        .animation(.easeOut(duration: 0.12), value: upSelected || downSelected)
     }
 }

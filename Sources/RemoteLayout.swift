@@ -126,6 +126,35 @@ enum RemoteLayout {
         return dy > 0 ? .down : .up
     }
 
+    /// 整机 13 键统一命中测试（在 140×368 局部坐标系中），确保与 3D 透视平面完全同步
+    static func hitKey(at point: CGPoint) -> RemoteKey? {
+        // 1. 方向盘与中心 OK 键
+        let wheelOriginX = dpadCenter.x - dpadFrameSize / 2
+        let wheelOriginY = dpadCenter.y - dpadFrameSize / 2
+        let wheelPoint = CGPoint(x: point.x - wheelOriginX, y: point.y - wheelOriginY)
+        if let wheelHit = wheelKey(at: wheelPoint) {
+            return wheelHit
+        }
+
+        // 2. 音量加减长条胶囊
+        let rockerHitRect = volumeRockerRect.insetBy(dx: -1.5, dy: -1.5)
+        if rockerHitRect.contains(point) {
+            return point.y < volumeRockerRect.midY ? .volumeUp : .volumeDown
+        }
+
+        // 3. 六颗圆形独立键
+        let roundRadius = roundButtonDiameter / 2 + 2.0
+        let roundKeys: [RemoteKey] = [.power, .voice, .back, .home, .menu, .tv]
+        for key in roundKeys {
+            let center = remoteButtonCenter(for: key)
+            if hypot(point.x - center.x, point.y - center.y) <= roundRadius {
+                return key
+            }
+        }
+
+        return nil
+    }
+
     static func symbolName(for key: RemoteKey) -> String {
         switch key {
         case .power: return "power"

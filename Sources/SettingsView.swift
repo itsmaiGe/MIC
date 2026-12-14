@@ -81,10 +81,11 @@ struct SettingsView: View {
         let ui = controller.ui
         let isFocused = (ui.editingKey != nil)
         let hasModalOverlay = !isFocused && (ui.showResetAllConfirmation || (ui.showPermissionSheet && model.shouldShowPermissionBanner))
+        let hasDropdown = (ui.activeDropdown != nil)
         let focusAnim: Animation = reduceMotion
             ? .easeOut(duration: 0.16)
             : .spring(response: 0.44, dampingFraction: 0.86)
-        let dockAnim: Animation = reduceMotion
+        let fastAnim: Animation = reduceMotion
             ? .easeOut(duration: 0.12)
             : .easeInOut(duration: 0.18)
 
@@ -94,7 +95,11 @@ struct SettingsView: View {
                 Color.clear
                     .contentShape(Rectangle())
                     .onTapGesture {
-                        controller.closeEditor()
+                        if ui.activeDropdown != nil {
+                            ui.closeDropdown()
+                        } else {
+                            controller.closeEditor()
+                        }
                     }
             }
 
@@ -109,17 +114,23 @@ struct SettingsView: View {
             RemoteVisualView(
                 pressedKeys: model.pressedKeys,
                 editingKey: ui.editingKey,
-                hoveredKey: hasModalOverlay ? nil : ui.hoveredKey,
+                hoveredKey: (hasModalOverlay || hasDropdown) ? nil : ui.hoveredKey,
                 isDimmed: model.isDimmed,
-                onHoverKey: { ui.hoveredKey = hasModalOverlay ? nil : $0 },
+                onHoverKey: { ui.hoveredKey = (hasModalOverlay || hasDropdown) ? nil : $0 },
                 onSelectKey: { controller.selectKey($0) }
             )
             .scaleEffect(isFocused ? RemoteLayout.focusZoomScale : 1.0)
             .position(targetCenter)
             .frame(width: RemoteLayout.overviewWidth, height: RemoteLayout.panelHeight)
-            .rotation3DEffect(.degrees(tilt.yaw), axis: (x: 0, y: 1, z: 0), anchor: focusAnchor, perspective: 0.48)
-            .rotation3DEffect(.degrees(tilt.pitch), axis: (x: 1, y: 0, z: 0), anchor: focusAnchor, perspective: 0.48)
-            .rotationEffect(.degrees(tilt.roll), anchor: focusAnchor)
+            // Single unified 3D perspective matrix so chassis + ALL 13 button icons deform identically
+            .modifier(
+                PerspectiveTiltEffect(
+                    yaw: tilt.yaw,
+                    pitch: tilt.pitch,
+                    roll: tilt.roll,
+                    anchor: focusAnchor
+                )
+            )
             .mask(
                 LinearGradient(
                     stops: isFocused
@@ -140,17 +151,18 @@ struct SettingsView: View {
             )
             .blur(radius: hasModalOverlay ? 7 : 0)
             .opacity(hasModalOverlay ? 0.18 : 1.0)
-            .allowsHitTesting(!hasModalOverlay)
+            .allowsHitTesting(!hasModalOverlay && !hasDropdown)
 
-            // Unified Bottom Liquid Glass Floating Dock (Overview only)
+            // Unified Bottom Liquid Glass Floating Dock (exact bottom-aligned bounds, never stretches across window)
             if !isFocused && !hasModalOverlay {
-                bottomFloatingDock(model: model, ui: ui)
-                    .position(
-                        x: RemoteLayout.overviewWidth / 2,
-                        y: RemoteLayout.bottomDockCenterY
-                    )
-                    .transition(.opacity.combined(with: .offset(y: 6)))
-                    .animation(dockAnim, value: ui.hoveredKey)
+                VStack(spacing: 0) {
+                    Spacer(minLength: 0)
+                    bottomFloatingDock(model: model, ui: ui)
+                        .padding(.bottom, 14)
+                }
+                .frame(width: RemoteLayout.overviewWidth, height: RemoteLayout.panelHeight)
+                .transition(.opacity.combined(with: .offset(y: 6)))
+                .animation(fastAnim, value: ui.hoveredKey)
             }
 
             // Right-Side Liquid Glass Key Editor Card (Focus mode)
@@ -166,18 +178,48 @@ struct SettingsView: View {
                     ))
             }
 
+            // Pure-White / Glass Floating Dropdown Layer (Dock More Menu & Action Picker Menu)
+            if let dropdown = ui.activeDropdown {
+                // Click-outside dismissal scrim (acceptsFirstMouse so single click always closes cleanly)
+                FirstClickHitButton(cornerRadius: 0, hoverAlpha: 0.0) {
+                    ui.closeDropdown()
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                switch dropdown {
+                case .dockMore:
+                    VStack(spacing: 0) {
+                        Spacer(minLength: 0)
+                        HStack {
+                            Spacer(minLength: 0)
+                            dockMoreFloatingMenu(model: model, ui: ui)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.bottom, 52)
+                    }
+                    .frame(width: RemoteLayout.overviewWidth, height: RemoteLayout.panelHeight)
+                    .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .bottom)))
+
+                case .actionPicker(let key, let slot):
+                    ActionPickerFloatingMenu(key: key, slot: slot, controller: controller)
+                        .position(
+                            x: RemoteLayout.focusEditorCenterX,
+                            y: slot == .single ? 242 : 272
+                        )
+                        .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
+                }
+            }
+
             // Centered Liquid Glass Modal Overlays (Permission Checklist / Reset All)
             if hasModalOverlay {
-                Color.clear
-                    .frame(width: RemoteLayout.overviewWidth, height: RemoteLayout.panelHeight)
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        if ui.showResetAllConfirmation {
-                            ui.showResetAllConfirmation = false
-                        } else if ui.showPermissionSheet {
-                            controller.dismissPermissionSheet()
-                        }
+                FirstClickHitButton(cornerRadius: 0, hoverAlpha: 0.0) {
+                    if ui.showResetAllConfirmation {
+                        ui.showResetAllConfirmation = false
+                    } else if ui.showPermissionSheet {
+                        controller.dismissPermissionSheet()
                     }
+                }
+                .frame(width: RemoteLayout.overviewWidth, height: RemoteLayout.panelHeight)
 
                 if ui.showResetAllConfirmation {
                     resetConfirmationCard(ui: ui)
@@ -193,7 +235,9 @@ struct SettingsView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .clipped()
         .animation(focusAnim, value: ui.editingKey)
-        .animation(dockAnim, value: hasModalOverlay)
+        .animation(fastAnim, value: hasModalOverlay)
+        .animation(fastAnim, value: ui.activeDropdown)
+        .animation(fastAnim, value: ui.activeSubmenu)
         .onExitCommand {
             controller.handleEscapeKey()
         }
@@ -205,21 +249,18 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: - Unified Bottom Floating Liquid Glass Dock (Status + Controls / Hover HUD)
+    // MARK: - Unified Bottom Floating Liquid Glass Dock (First-Click Reliable Buttons)
 
     private func bottomFloatingDock(model: AppModel, ui: UIState) -> some View {
-        GlassEffectContainer(spacing: 0) {
-            Group {
-                if let hoveredKey = ui.hoveredKey {
-                    hoverHudPill(for: hoveredKey, model: model)
-                } else {
-                    idleDockPill(model: model, ui: ui)
-                }
+        Group {
+            if let hoveredKey = ui.hoveredKey, ui.activeDropdown == nil {
+                hoverHudPill(for: hoveredKey, model: model)
+            } else {
+                idleDockPill(model: model, ui: ui)
             }
-            .frame(height: 30)
-            .background(WindowDragBlocker())
-            .glassEffect(.regular, in: .capsule)
         }
+        .frame(height: 30)
+        .glassEffect(.regular, in: .capsule)
     }
 
     private func hoverHudPill(for key: RemoteKey, model: AppModel) -> some View {
@@ -249,26 +290,28 @@ struct SettingsView: View {
 
     private func idleDockPill(model: AppModel, ui: UIState) -> some View {
         HStack(spacing: 0) {
-            // Left: Device Status or Permission Entry
+            // Left: Permission Entry OR Device Status + Battery
             if model.shouldShowPermissionBanner {
-                Button {
-                    controller.openPermissionSheet()
-                } label: {
-                    HStack(spacing: 5) {
-                        Circle()
-                            .fill(Color.orange)
-                            .frame(width: 6.5, height: 6.5)
-                        Text("需授权")
-                            .font(.system(size: 11.5, weight: .medium))
-                            .foregroundStyle(.primary)
-                    }
-                    .padding(.leading, 12)
-                    .padding(.trailing, 10)
-                    .frame(height: 30)
-                    .contentShape(Rectangle())
+                HStack(spacing: 5) {
+                    Circle()
+                        .fill(Color.orange)
+                        .frame(width: 6.5, height: 6.5)
+                    Text("需授权")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(.primary)
                 }
-                .buttonStyle(.plain)
-                .help("点击查看并开启所需系统权限")
+                .padding(.leading, 12)
+                .padding(.trailing, 10)
+                .frame(height: 30)
+                .overlay {
+                    FirstClickHitButton(
+                        cornerRadius: 15,
+                        tooltip: "点击查看并开启所需系统权限",
+                        hoverAlpha: 0.08
+                    ) {
+                        controller.openPermissionSheet()
+                    }
+                }
             } else {
                 HStack(spacing: 7) {
                     Circle()
@@ -281,19 +324,19 @@ struct SettingsView: View {
                     )
 
                     if let err = model.activeErrorMessage {
-                        Button {
-                            if case .failed = model.mappingState {
-                                controller.retryMappingSync()
-                            } else {
-                                controller.refreshPermissionsAndSync()
+                        Image(systemName: "exclamationmark.circle.fill")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.orange)
+                            .frame(width: 18, height: 18)
+                            .overlay {
+                                FirstClickHitButton(cornerRadius: 9, tooltip: err, hoverAlpha: 0.08) {
+                                    if case .failed = model.mappingState {
+                                        controller.retryMappingSync()
+                                    } else {
+                                        controller.refreshPermissionsAndSync()
+                                    }
+                                }
                             }
-                        } label: {
-                            Image(systemName: "exclamationmark.circle.fill")
-                                .font(.system(size: 11))
-                                .foregroundStyle(.orange)
-                        }
-                        .buttonStyle(.plain)
-                        .help(err)
                     }
                 }
                 .padding(.leading, 12)
@@ -306,24 +349,81 @@ struct SettingsView: View {
                 .fill(Color.primary.opacity(0.14))
                 .frame(width: 0.5, height: 14)
 
-            // Pause / Resume
-            Button {
-                controller.togglePause()
-            } label: {
-                Image(systemName: model.isPaused ? "play.fill" : "pause.fill")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(model.isPaused ? Color.accentColor : Color.primary)
-                    .frame(width: 30, height: 30)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help(model.isPaused ? "恢复映射" : "暂停映射")
+            // Pause / Resume (first-click reliable AppKit trigger)
+            Image(systemName: model.isPaused ? "play.fill" : "pause.fill")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(model.isPaused ? Color.accentColor : Color.primary)
+                .frame(width: 32, height: 30)
+                .overlay {
+                    FirstClickHitButton(
+                        cornerRadius: 15,
+                        tooltip: model.isPaused ? "恢复映射" : "暂停映射",
+                        hoverAlpha: 0.09
+                    ) {
+                        controller.togglePause()
+                    }
+                }
 
-            // More Options (full-area clickable NativeMenu)
-            DockMoreMenuButton(controller: controller)
-                .frame(width: 30, height: 30)
-                .padding(.trailing, 3)
-                .help("更多选项")
+            // More Options (opens crisp pure-white / glass floating menu)
+            Image(systemName: "ellipsis")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(ui.activeDropdown == .dockMore ? Color.accentColor : Color.primary)
+                .frame(width: 32, height: 30)
+                .overlay {
+                    FirstClickHitButton(
+                        cornerRadius: 15,
+                        tooltip: "更多选项",
+                        hoverAlpha: 0.09
+                    ) {
+                        controller.toggleDockMoreMenu()
+                    }
+                }
+                .padding(.trailing, 2)
+        }
+    }
+
+    // MARK: - Pure-White / Glass Dock More Menu (Zero Legacy NSMenu)
+
+    private func dockMoreFloatingMenu(model: AppModel, ui: UIState) -> some View {
+        let launchTitle: String = (model.launchAtLoginStatus == .requiresApproval)
+            ? "开机自启（需批准）"
+            : "开机自启"
+
+        return FloatingMenuCard(width: 188) {
+            FloatingMenuRow(title: launchTitle, isSelected: model.launchAtLogin) {
+                controller.setLaunchAtLogin(!model.launchAtLogin)
+                ui.closeDropdown()
+            }
+
+            if model.shouldShowPermissionBanner {
+                FloatingMenuRow(title: "查看系统权限…", systemImage: "hand.raised") {
+                    controller.openPermissionSheet()
+                }
+            }
+
+            Divider()
+                .opacity(0.18)
+                .padding(.vertical, 2)
+
+            FloatingMenuRow(title: "恢复全部默认…", systemImage: "arrow.counterclockwise") {
+                ui.closeDropdown()
+                ui.showPermissionSheet = false
+                ui.showResetAllConfirmation = true
+            }
+
+            FloatingMenuRow(title: "显示配置文件", systemImage: "folder") {
+                ui.closeDropdown()
+                controller.revealConfigFile()
+            }
+
+            Divider()
+                .opacity(0.18)
+                .padding(.vertical, 2)
+
+            FloatingMenuRow(title: "退出 MIC", systemImage: "power", isDestructive: true) {
+                ui.closeDropdown()
+                controller.quitApp()
+            }
         }
     }
 
@@ -366,17 +466,15 @@ struct SettingsView: View {
                     .font(.system(size: 13.5, weight: .semibold))
                     .foregroundStyle(.primary)
                 Spacer()
-                Button {
-                    controller.refreshPermissionsAndSync()
-                } label: {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 24, height: 24)
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .help("立即重新检测权限")
+                Image(systemName: "arrow.clockwise")
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 24, height: 24)
+                    .overlay {
+                        FirstClickHitButton(cornerRadius: 12, tooltip: "立即重新检测权限", hoverAlpha: 0.08) {
+                            controller.refreshPermissionsAndSync()
+                        }
+                    }
             }
 
             VStack(spacing: 8) {
@@ -409,15 +507,16 @@ struct SettingsView: View {
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                 Spacer()
-                Button("稍后") {
-                    controller.dismissPermissionSheet()
-                }
-                .buttonStyle(.plain)
-                .font(.system(size: 11.5, weight: .medium))
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 3)
-                .contentShape(Capsule())
+                Text("稍后")
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .overlay {
+                        FirstClickHitButton(cornerRadius: 10, hoverAlpha: 0.08) {
+                            controller.dismissPermissionSheet()
+                        }
+                    }
             }
         }
         .padding(16)
@@ -449,13 +548,15 @@ struct SettingsView: View {
                     .font(.system(size: 14))
                     .foregroundStyle(.green)
             } else {
-                Button("开启", action: action)
-                    .buttonStyle(.plain)
+                Text("开启")
                     .font(.system(size: 11.5, weight: .medium))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 4)
                     .background(Color.accentColor, in: Capsule())
+                    .overlay {
+                        FirstClickHitButton(cornerRadius: 12, hoverAlpha: 0.14, action: action)
+                    }
             }
         }
         .padding(.horizontal, 10)
@@ -484,173 +585,33 @@ struct SettingsView: View {
             }
 
             HStack(spacing: 8) {
-                Button {
-                    ui.showResetAllConfirmation = false
-                } label: {
-                    Text("取消")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.primary)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 6)
-                        .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                }
-                .buttonStyle(.plain)
+                Text("取消")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.primary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 6)
+                    .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    .overlay {
+                        FirstClickHitButton(cornerRadius: 9, hoverAlpha: 0.08) {
+                            ui.showResetAllConfirmation = false
+                        }
+                    }
 
-                Button {
-                    controller.resetToDefaults()
-                } label: {
-                    Text("恢复默认")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.white)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 6)
-                        .background(Color.red.opacity(0.88), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                }
-                .buttonStyle(.plain)
+                Text("恢复默认")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 6)
+                    .background(Color.red.opacity(0.88), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    .overlay {
+                        FirstClickHitButton(cornerRadius: 9, hoverAlpha: 0.14) {
+                            controller.resetToDefaults()
+                        }
+                    }
             }
         }
         .padding(16)
         .frame(width: 232)
         .glassEffect(.regular, in: .rect(cornerRadius: RemoteLayout.editorCornerRadius, style: .continuous))
-    }
-}
-
-// MARK: - Window Drag Blocker (Prevents isMovableByWindowBackground Stealing Pill Clicks)
-
-private struct WindowDragBlocker: NSViewRepresentable {
-    func makeNSView(context: Context) -> NonDraggableNSView { NonDraggableNSView() }
-    func updateNSView(_ nsView: NonDraggableNSView, context: Context) {}
-}
-
-final class NonDraggableNSView: NSView {
-    override var mouseDownCanMoveWindow: Bool { false }
-}
-
-// MARK: - Full-Hit-Area Native More Menu Button (Bottom Dock)
-
-private struct DockMoreMenuButton: NSViewRepresentable {
-    let controller: AppController
-
-    func makeNSView(context: Context) -> DockMenuTriggerView {
-        let view = DockMenuTriggerView()
-        view.controller = controller
-        return view
-    }
-
-    func updateNSView(_ nsView: DockMenuTriggerView, context: Context) {
-        nsView.controller = controller
-    }
-}
-
-final class DockMenuTriggerView: NSView {
-    weak var controller: AppController?
-    private let iconView = NSImageView()
-    private var trackingArea: NSTrackingArea?
-    private var isHovered = false
-
-    override var mouseDownCanMoveWindow: Bool { false }
-
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        wantsLayer = true
-        let cfg = NSImage.SymbolConfiguration(pointSize: 12, weight: .medium)
-        iconView.image = NSImage(systemSymbolName: "ellipsis", accessibilityDescription: "更多选项")?
-            .withSymbolConfiguration(cfg)
-        iconView.contentTintColor = .labelColor
-        iconView.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(iconView)
-        NSLayoutConstraint.activate([
-            iconView.centerXAnchor.constraint(equalTo: centerXAnchor),
-            iconView.centerYAnchor.constraint(equalTo: centerYAnchor),
-        ])
-    }
-
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let existing = trackingArea { removeTrackingArea(existing) }
-        let area = NSTrackingArea(
-            rect: bounds,
-            options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
-            owner: self,
-            userInfo: nil
-        )
-        addTrackingArea(area)
-        trackingArea = area
-    }
-
-    override func mouseEntered(with event: NSEvent) {
-        isHovered = true
-        iconView.alphaValue = 0.72
-    }
-
-    override func mouseExited(with event: NSEvent) {
-        isHovered = false
-        iconView.alphaValue = 1.0
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        guard let controller else { return }
-        let menu = NSMenu()
-
-        let launchTitle: String = (controller.model.launchAtLoginStatus == .requiresApproval)
-            ? "开机自启（需系统设置批准）"
-            : "开机自启"
-        let launchItem = NSMenuItem(title: launchTitle, action: #selector(toggleLaunchAtLogin), keyEquivalent: "")
-        launchItem.target = self
-        launchItem.state = controller.model.launchAtLogin ? .on : .off
-        menu.addItem(launchItem)
-
-        if controller.model.shouldShowPermissionBanner {
-            let permItem = NSMenuItem(title: "查看系统权限…", action: #selector(openPermissions), keyEquivalent: "")
-            permItem.target = self
-            menu.addItem(permItem)
-        }
-
-        menu.addItem(.separator())
-
-        let resetItem = NSMenuItem(title: "恢复全部默认…", action: #selector(promptResetAll), keyEquivalent: "")
-        resetItem.target = self
-        menu.addItem(resetItem)
-
-        let revealItem = NSMenuItem(title: "在访达中显示配置文件", action: #selector(revealConfig), keyEquivalent: "")
-        revealItem.target = self
-        menu.addItem(revealItem)
-
-        menu.addItem(.separator())
-
-        let quitItem = NSMenuItem(title: "退出 MIC", action: #selector(quitApp), keyEquivalent: "q")
-        quitItem.target = self
-        menu.addItem(quitItem)
-
-        let anchor = NSPoint(x: 0, y: -4)
-        menu.popUp(positioning: nil, at: anchor, in: self)
-        isHovered = false
-        iconView.alphaValue = 1.0
-    }
-
-    @objc private func toggleLaunchAtLogin() {
-        guard let controller else { return }
-        controller.setLaunchAtLogin(!controller.model.launchAtLogin)
-    }
-
-    @objc private func openPermissions() {
-        controller?.openPermissionSheet()
-    }
-
-    @objc private func promptResetAll() {
-        guard let controller else { return }
-        controller.closeEditor()
-        controller.ui.showPermissionSheet = false
-        controller.ui.showResetAllConfirmation = true
-    }
-
-    @objc private func revealConfig() {
-        controller?.revealConfigFile()
-    }
-
-    @objc private func quitApp() {
-        controller?.quitApp()
     }
 }

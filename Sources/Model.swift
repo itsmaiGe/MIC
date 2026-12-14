@@ -520,6 +520,25 @@ enum LaunchAtLoginStatus: Equatable {
 
 // MARK: - Observable UI & App State
 
+enum ActiveDropdown: Equatable {
+    case dockMore
+    case actionPicker(key: RemoteKey, slot: BindingSlot)
+}
+
+enum ActionMenuSubmenu: Equatable {
+    case rightClick
+    case system
+    case media
+
+    var title: String {
+        switch self {
+        case .rightClick: return "右键"
+        case .system: return "系统"
+        case .media: return "媒体"
+        }
+    }
+}
+
 @Observable
 final class UIState {
     var hoveredKey: RemoteKey?
@@ -527,12 +546,21 @@ final class UIState {
     var showResetAllConfirmation: Bool = false
     var showPermissionSheet: Bool = false
     var hasDismissedPermissionPromptThisSession: Bool = false
+    var activeDropdown: ActiveDropdown?
+    var activeSubmenu: ActionMenuSubmenu?
+
+    func closeDropdown() {
+        activeDropdown = nil
+        activeSubmenu = nil
+    }
 
     func resetTransient() {
         hoveredKey = nil
         editingKey = nil
         showResetAllConfirmation = false
         showPermissionSheet = false
+        activeDropdown = nil
+        activeSubmenu = nil
     }
 }
 
