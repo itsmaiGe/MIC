@@ -69,7 +69,7 @@ swiftc -swift-version 5 -O -parse-as-library \
     "${SWIFT_FILES[@]}" \
     -o "$STAGE_APP/Contents/MacOS/MIC"
 
-codesign --force --deep --sign - "$STAGE_APP"
+codesign --force --deep --sign - -r='designated => identifier "com.local.MIC"' "$STAGE_APP"
 codesign --verify --deep --strict --verbose=2 "$STAGE_APP"
 
 mkdir -p "$INSTALL_DIR"
