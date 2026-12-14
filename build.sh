@@ -57,7 +57,6 @@ SWIFT_FILES=(
     "$SCRIPT_DIR/Sources/RemoteVisualView.swift"
     "$SCRIPT_DIR/Sources/StatusBarIcon.swift"
     "$SCRIPT_DIR/Sources/KeyEditorPopover.swift"
-    "$SCRIPT_DIR/Sources/KeyMappingColumn.swift"
     "$SCRIPT_DIR/Sources/SettingsView.swift"
     "$SCRIPT_DIR/Sources/App.swift"
 )

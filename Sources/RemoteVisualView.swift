@@ -105,35 +105,37 @@ struct RemoteVisualView: View {
         let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
         let isLeftSideExposed = offset.width < 0
         return ZStack {
-            // Smooth multi-step depth extrusion (zero stair-step at 2x zoom)
-            ForEach([1.0, 0.72, 0.44, 0.20], id: \.self) { t in
+            // Smooth multi-step depth extrusion (zero corner ridges at macro zoom)
+            ForEach([1.0, 0.86, 0.72, 0.58, 0.44, 0.30, 0.16], id: \.self) { t in
                 shape
                     .fill(
                         LinearGradient(
                             colors: [
-                                Color(white: 0.34),
-                                Color(white: 0.22),
+                                Color(white: 0.33),
+                                Color(white: 0.21),
                                 Color(white: 0.14),
-                                Color(white: 0.24),
+                                Color(white: 0.23),
                             ],
                             startPoint: .top,
                             endPoint: .bottom
                         )
                     )
-                    .overlay(
-                        shape.strokeBorder(
-                            LinearGradient(
-                                colors: [
-                                    Color.white.opacity(t > 0.9 ? 0.36 : 0.12),
-                                    Color.white.opacity(0.08),
-                                    Color.black.opacity(0.45),
-                                ],
-                                startPoint: isLeftSideExposed ? .leading : .trailing,
-                                endPoint: isLeftSideExposed ? .trailing : .leading
-                            ),
-                            lineWidth: t > 0.9 ? 1.0 : 0.5
-                        )
-                    )
+                    .overlay {
+                        if t > 0.95 {
+                            shape.strokeBorder(
+                                LinearGradient(
+                                    colors: [
+                                        Color.white.opacity(0.32),
+                                        Color.white.opacity(0.08),
+                                        Color.black.opacity(0.42),
+                                    ],
+                                    startPoint: isLeftSideExposed ? .leading : .trailing,
+                                    endPoint: isLeftSideExposed ? .trailing : .leading
+                                ),
+                                lineWidth: 0.9
+                            )
+                        }
+                    }
                     .frame(width: RemoteLayout.remoteWidth, height: RemoteLayout.remoteHeight)
                     .offset(x: offset.width * t, y: offset.height * t)
             }

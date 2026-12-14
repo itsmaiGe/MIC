@@ -69,7 +69,7 @@ private struct InlineBatteryIcon: View {
     }
 }
 
-// MARK: - Main Settings View (Fixed Size + Action Button Zoom Transition)
+// MARK: - Main Settings View (Pure Minimal Remote Overview + Action Button Focus Mode)
 
 struct SettingsView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -82,14 +82,14 @@ struct SettingsView: View {
         let isFocused = (ui.editingKey != nil)
         let focusAnim: Animation = reduceMotion
             ? .easeOut(duration: 0.16)
-            : .spring(response: 0.46, dampingFraction: 0.84)
+            : .spring(response: 0.48, dampingFraction: 0.84)
 
         VStack(spacing: 6) {
             headerBar(model: model, ui: ui)
 
-            // Fixed-size interactive stage (never resizes window)
+            // Fixed-size pure stage — overview shows ONLY the remote
             ZStack(alignment: .topLeading) {
-                // Tap empty area in focus mode to smoothly return to overview
+                // Tap empty area in focus mode to return smoothly to overview
                 if isFocused {
                     Color.clear
                         .contentShape(Rectangle())
@@ -98,29 +98,14 @@ struct SettingsView: View {
                         }
                 }
 
-                // Active-only connector lines (overview mode only)
-                connectorLayer(model: model, ui: ui)
-                    .opacity(isFocused ? 0 : 1)
-                    .allowsHitTesting(false)
-
-                // Left 3 Liquid Glass mapping cards
-                KeyMappingColumn(side: .left, controller: controller)
-                    .offset(x: RemoteLayout.leftColumnX + (isFocused ? -30 : 0), y: 0)
-                    .opacity(isFocused ? 0 : 1)
-                    .allowsHitTesting(!isFocused)
-
-                // Right 3 Liquid Glass mapping cards
-                KeyMappingColumn(side: .right, controller: controller)
-                    .offset(x: RemoteLayout.rightColumnX + (isFocused ? 30 : 0), y: 0)
-                    .opacity(isFocused ? 0 : 1)
-                    .allowsHitTesting(!isFocused)
-
-                // Sculpted vector RC003 remote — smoothly zooms & tilts in 3D around the focused button like iOS Action Button
+                // Sculpted vector RC003 remote — pure centered overview, zooms & tilts in 3D on key tap
                 let tilt = reduceMotion ? (pitch: 0.0, yaw: 0.0, roll: 0.0) : RemoteLayout.focusTilt(for: ui.editingKey)
+                let targetCenter = RemoteLayout.remoteCenter(for: ui.editingKey)
                 let focusAnchor = UnitPoint(
-                    x: RemoteLayout.focusSpotlightCenter.x / RemoteLayout.panelWidth,
-                    y: RemoteLayout.focusSpotlightCenter.y / RemoteLayout.stageHeight
+                    x: targetCenter.x / RemoteLayout.panelWidth,
+                    y: RemoteLayout.focusSpotlightY / RemoteLayout.stageHeight
                 )
+
                 RemoteVisualView(
                     pressedKeys: model.pressedKeys,
                     editingKey: ui.editingKey,
@@ -130,7 +115,7 @@ struct SettingsView: View {
                     onSelectKey: { controller.selectKey($0) }
                 )
                 .scaleEffect(isFocused ? RemoteLayout.focusZoomScale : 1.0)
-                .position(RemoteLayout.remoteCenter(for: ui.editingKey))
+                .position(targetCenter)
                 .frame(width: RemoteLayout.panelWidth, height: RemoteLayout.stageHeight)
                 .rotation3DEffect(.degrees(tilt.yaw), axis: (x: 0, y: 1, z: 0), anchor: focusAnchor, perspective: 0.48)
                 .rotation3DEffect(.degrees(tilt.pitch), axis: (x: 1, y: 0, z: 0), anchor: focusAnchor, perspective: 0.48)
@@ -153,33 +138,20 @@ struct SettingsView: View {
                     )
                 )
 
-                // Soft right-side readability fade behind the focus editor when zoomed
-                if isFocused {
-                    LinearGradient(
-                        colors: [Color.clear, Color(nsColor: .windowBackgroundColor).opacity(0.28)],
-                        startPoint: .leading,
-                        endPoint: .trailing
-                    )
-                    .frame(width: 340, height: RemoteLayout.stageHeight)
-                    .offset(x: RemoteLayout.panelWidth - 340, y: 0)
-                    .allowsHitTesting(false)
-                    .transition(.opacity)
-                }
-
                 // Right-side dedicated Liquid Glass editor card in Focus Mode
                 if let editingKey = ui.editingKey {
                     KeyFocusEditorCard(key: editingKey, controller: controller)
                         .position(
                             x: RemoteLayout.panelWidth - RemoteLayout.horizontalMargin - RemoteLayout.focusEditorWidth / 2,
-                            y: RemoteLayout.focusSpotlightCenter.y
+                            y: RemoteLayout.focusSpotlightY
                         )
                         .transition(.asymmetric(
-                            insertion: .opacity.combined(with: .offset(x: 24)),
-                            removal: .opacity.combined(with: .offset(x: 16))
+                            insertion: .opacity.combined(with: .offset(x: 22)),
+                            removal: .opacity.combined(with: .offset(x: 14))
                         ))
                 }
 
-                // Dedicated non-overlapping bottom strip (y = 380...408, strictly below remote y = 374)
+                // Dedicated non-overlapping bottom strip (strictly below remote, only when alert/confirm needed)
                 if !isFocused {
                     bottomStrip(model: model, ui: ui)
                         .frame(width: RemoteLayout.panelWidth, height: 28, alignment: .center)
@@ -298,7 +270,7 @@ struct SettingsView: View {
         return .green
     }
 
-    // MARK: - Dedicated Bottom Strip (Strictly Below Remote, Zero Overlap, Zero Window Resize)
+    // MARK: - Dedicated Bottom Strip (Strictly Below Remote, Zero Overlap)
 
     @ViewBuilder
     private func bottomStrip(model: AppModel, ui: UIState) -> some View {
@@ -376,57 +348,5 @@ struct SettingsView: View {
             .font(.caption.weight(.medium))
             .foregroundStyle(Color.accentColor)
             .fixedSize()
-    }
-
-    // MARK: - Active-Only Connector Layer
-
-    private func activeConnectorKeys(model: AppModel, ui: UIState) -> [(key: RemoteKey, emphasized: Bool)] {
-        guard ui.editingKey == nil else { return [] }
-        if !model.pressedKeys.isEmpty {
-            return RemoteKey.allCases.compactMap { key in
-                model.pressedKeys.contains(key) ? (key, true) : nil
-            }
-        }
-        if let hovered = ui.hoveredKey {
-            return [(hovered, false)]
-        }
-        return []
-    }
-
-    private func connectorLayer(model: AppModel, ui: UIState) -> some View {
-        let items = activeConnectorKeys(model: model, ui: ui)
-        return ZStack {
-            ForEach(items, id: \.key) { item in
-                let start = RemoteLayout.remoteConnectorStart(for: item.key)
-                let end = RemoteLayout.rowConnectorEnd(for: item.key)
-                let side = RemoteLayout.side(for: item.key)
-                let dy = abs(end.y - start.y)
-                let dir: CGFloat = (side == .left) ? -1 : 1
-                let midX = (start.x + end.x) / 2
-                let bendX: CGFloat = (side == .left)
-                    ? max(end.x + 5, min(start.x - 5, start.x + dir * min(dy, abs(start.x - midX))))
-                    : min(end.x - 5, max(start.x + 5, start.x + dir * min(dy, abs(end.x - midX))))
-                let bend = CGPoint(x: bendX, y: end.y)
-
-                Path { path in
-                    path.move(to: start)
-                    if dy > 1.5 {
-                        path.addLine(to: bend)
-                    }
-                    path.addLine(to: end)
-                }
-                .stroke(
-                    item.emphasized ? Color.accentColor.opacity(0.85) : Color.secondary.opacity(0.45),
-                    style: StrokeStyle(lineWidth: item.emphasized ? 1.5 : 1.0, lineCap: .round, lineJoin: .round)
-                )
-
-                Circle()
-                    .fill(item.emphasized ? Color.accentColor : Color.secondary.opacity(0.6))
-                    .frame(width: item.emphasized ? 4.5 : 3.5, height: item.emphasized ? 4.5 : 3.5)
-                    .position(start)
-            }
-        }
-        .frame(width: RemoteLayout.panelWidth, height: RemoteLayout.stageHeight)
-        .animation(.easeOut(duration: 0.12), value: items.map(\.key))
     }
 }

@@ -1,71 +1,28 @@
 import Foundation
 import CoreGraphics
 
-enum MappingSide {
-    case left
-    case right
-}
-
-struct MappingGroup: Identifiable {
-    let id: String
-    let side: MappingSide
-    let topY: CGFloat
-    let keys: [RemoteKey]
-}
-
 enum RemoteLayout {
-    // Fixed window & stage metrics — never resizes, zero jitter
-    // Horizontal: 20 + 198 + 32 + 140 + 32 + 198 + 20 = 640
-    static let panelWidth: CGFloat = 640
+    // Minimal jewel-like fixed window — pure remote in overview, never resizes
+    static let panelWidth: CGFloat = 580
     static let panelHeight: CGFloat = 468
     static let horizontalMargin: CGFloat = 20
     static let headerHeight: CGFloat = 30
-    static let columnWidth: CGFloat = 198
-    static let columnGap: CGFloat = 32
     static let remoteWidth: CGFloat = 140
     static let remoteHeight: CGFloat = 368
     static let remoteTopY: CGFloat = 6
     static let stageHeight: CGFloat = 412
-    static let rowHeight: CGFloat = 42
 
-    // Action Button close-up focus mode geometry
-    static let focusZoomScale: CGFloat = 2.02
-    static let focusSpotlightCenter = CGPoint(x: 150, y: 196)
-    static let focusEditorWidth: CGFloat = 276
-    static let focusRemoteMaxRightX: CGFloat = 314
-
-    /// 针对每颗按键的 iOS Action Button 风格微倾斜 3D 视角（单位：度）
-    static func focusTilt(for key: RemoteKey?) -> (pitch: Double, yaw: Double, roll: Double) {
-        guard let key else { return (0, 0, 0) }
-        switch key {
-        case .power:      return (10, 20, -3.5)
-        case .voice:      return (10, -20, 3.5)
-        case .up:         return (16, 11, -2.0)
-        case .down:       return (-14, -11, 2.0)
-        case .left:       return (5, 21, -2.0)
-        case .right:      return (5, -21, 2.0)
-        case .ok:         return (10, 15, -2.0)
-        case .back:       return (-6, 20, -2.5)
-        case .home:       return (-8, 20, -2.5)
-        case .menu:       return (-11, 20, -3.0)
-        case .volumeUp:   return (-5, -23, 3.0)
-        case .volumeDown: return (-8, -23, 3.0)
-        case .tv:         return (-11, -20, 3.0)
-        }
-    }
+    // Action Button close-up focus mode geometry (full remote width stays 100% unclipped)
+    static let focusZoomScale: CGFloat = 1.74
+    static let focusEditorWidth: CGFloat = 264
+    static let focusSpotlightY: CGFloat = 196
 
     // Concentric Liquid Glass radii
     static let windowCornerRadius: CGFloat = 22
-    static let cardCornerRadius: CGFloat = 16
     static let editorCornerRadius: CGFloat = 20
-    static let rowHighlightRadius: CGFloat = 11
-
-    static let leftColumnX: CGFloat = horizontalMargin
-    static let remoteX: CGFloat = horizontalMargin + columnWidth + columnGap
-    static let rightColumnX: CGFloat = remoteX + remoteWidth + columnGap
 
     static let remoteOverviewCenter = CGPoint(
-        x: remoteX + remoteWidth / 2,
+        x: panelWidth / 2,
         y: remoteTopY + remoteHeight / 2
     )
 
@@ -79,31 +36,6 @@ enum RemoteLayout {
     static let volumeRockerRect = CGRect(x: 85, y: 217, width: 30, height: 72)
 
     static let wheelKeys: Set<RemoteKey> = [.up, .down, .left, .right, .ok]
-
-    static let leftGroups: [MappingGroup] = [
-        MappingGroup(id: "left-top", side: .left, topY: 17, keys: [.power]),
-        MappingGroup(id: "left-dpad", side: .left, topY: 92, keys: [.up, .left]),
-        MappingGroup(id: "left-lower", side: .left, topY: 211, keys: [.back, .home, .menu]),
-    ]
-
-    static let rightGroups: [MappingGroup] = [
-        MappingGroup(id: "right-top", side: .right, topY: 17, keys: [.voice]),
-        MappingGroup(id: "right-dpad", side: .right, topY: 71, keys: [.ok, .right, .down]),
-        MappingGroup(id: "right-lower", side: .right, topY: 211, keys: [.volumeUp, .volumeDown, .tv]),
-    ]
-
-    static func groups(for side: MappingSide) -> [MappingGroup] {
-        side == .left ? leftGroups : rightGroups
-    }
-
-    static func side(for key: RemoteKey) -> MappingSide {
-        switch key {
-        case .power, .up, .left, .back, .home, .menu:
-            return .left
-        case .voice, .ok, .right, .down, .volumeUp, .volumeDown, .tv:
-            return .right
-        }
-    }
 
     static func remoteButtonCenter(for key: RemoteKey) -> CGPoint {
         switch key {
@@ -123,7 +55,27 @@ enum RemoteLayout {
         }
     }
 
-    /// 计算遥控器中心在 Action Button 特写态的舞台目标坐标，使被选中按键精准落入左侧特写焦点，且永不与右侧编辑卡重叠
+    /// 针对每颗按键的 iOS Action Button 风格微倾斜 3D 视角（单位：度）
+    static func focusTilt(for key: RemoteKey?) -> (pitch: Double, yaw: Double, roll: Double) {
+        guard let key else { return (0, 0, 0) }
+        switch key {
+        case .power:      return (10, 18, -3.0)
+        case .voice:      return (10, -18, 3.0)
+        case .up:         return (15, 10, -1.8)
+        case .down:       return (-14, -10, 1.8)
+        case .left:       return (5, 19, -2.0)
+        case .right:      return (5, -19, 2.0)
+        case .ok:         return (9, 14, -1.8)
+        case .back:       return (-6, 18, -2.2)
+        case .home:       return (-8, 18, -2.2)
+        case .menu:       return (-10, 18, -2.5)
+        case .volumeUp:   return (-5, -20, 2.5)
+        case .volumeDown: return (-8, -20, 2.5)
+        case .tv:         return (-10, -18, 2.5)
+        }
+    }
+
+    /// 遥控器在特写态的中心坐标：左右双向严格限位，确保无论点左侧键还是右侧键都完整展示整段机身、绝不被截半
     static func remoteCenter(for editingKey: RemoteKey?) -> CGPoint {
         guard let key = editingKey else {
             return remoteOverviewCenter
@@ -131,13 +83,23 @@ enum RemoteLayout {
         let btn = remoteButtonCenter(for: key)
         let dx = btn.x - remoteWidth / 2
         let dy = btn.y - remoteHeight / 2
-        let halfZoomedW = (remoteWidth / 2) * focusZoomScale
-        let rawX = focusSpotlightCenter.x - dx * focusZoomScale
-        let clampedX = min(rawX, focusRemoteMaxRightX - halfZoomedW)
-        return CGPoint(
-            x: clampedX,
-            y: focusSpotlightCenter.y - dy * focusZoomScale
-        )
+
+        let halfW = (remoteWidth / 2) * focusZoomScale   // ~121.8
+        let halfH = (remoteHeight / 2) * focusZoomScale  // ~320.2
+
+        // 左侧视觉舞台宽 286pt（编辑卡从 x=296 开始）；左右各留安全边距
+        let minCenterX = 24 + halfW                      // ~145.8（左缘永不 < 24pt）
+        let maxCenterX = 282 - halfW                     // ~160.2（右缘永不 > 282pt）
+        let idealX = 153 - dx * 0.28
+        let centerX = min(max(idealX, minCenterX), maxCenterX)
+
+        // 垂直方向平滑聚焦对应区域，同时上下两端温和限位让机身顶/底圆角自然呈现
+        let minCenterY = (stageHeight - 54) - halfH      // 下端键（菜单/TV）露出完整圆润底边
+        let maxCenterY = 58 + halfH                      // 上端键（电源/语音）露出完整圆润顶边
+        let idealY = focusSpotlightY - dy * focusZoomScale
+        let centerY = min(max(idealY, minCenterY), maxCenterY)
+
+        return CGPoint(x: centerX, y: centerY)
     }
 
     /// 方向盘统一极坐标命中测试（在 110×110 局部坐标系中，圆心为 (55, 55)）
@@ -157,43 +119,6 @@ enum RemoteLayout {
             return dx > 0 ? .right : .left
         }
         return dy > 0 ? .down : .up
-    }
-
-    /// 连接线起点位于遥控器机身外缘外侧 3 pt，绝不被机身遮挡
-    static func remoteConnectorStart(for key: RemoteKey) -> CGPoint {
-        let s = side(for: key)
-        let local = remoteButtonCenter(for: key)
-        let edgeX: CGFloat = (s == .left)
-            ? (remoteX - 3)
-            : (remoteX + remoteWidth + 3)
-
-        let y: CGFloat
-        switch key {
-        case .up:
-            y = remoteTopY + local.y + 8
-        case .down:
-            y = remoteTopY + local.y - 6
-        case .ok:
-            y = remoteTopY + dpadCenter.y - 24
-        default:
-            y = remoteTopY + local.y
-        }
-        return CGPoint(x: edgeX, y: y)
-    }
-
-    /// 连接线终点位于对应卡片外缘外侧 3 pt
-    static func rowConnectorEnd(for key: RemoteKey) -> CGPoint {
-        let s = side(for: key)
-        for group in Self.groups(for: s) {
-            if let idx = group.keys.firstIndex(of: key) {
-                let centerY = remoteTopY + group.topY + (CGFloat(idx) + 0.5) * rowHeight
-                let edgeX: CGFloat = (s == .left)
-                    ? (leftColumnX + columnWidth + 3)
-                    : (rightColumnX - 3)
-                return CGPoint(x: edgeX, y: centerY)
-            }
-        }
-        return CGPoint(x: remoteX, y: remoteTopY)
     }
 
     static func symbolName(for key: RemoteKey) -> String {
