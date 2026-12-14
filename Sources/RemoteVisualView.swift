@@ -44,7 +44,7 @@ struct PerspectiveTiltEffect: GeometryEffect {
         let ay = size.height * anchor.y
 
         var rot = CATransform3DIdentity
-        rot.m34 = -1.0 / 560.0
+        rot.m34 = -1.0 / 620.0
         rot = CATransform3DRotate(rot, CGFloat(yaw * .pi / 180.0), 0, 1, 0)
         rot = CATransform3DRotate(rot, CGFloat(pitch * .pi / 180.0), 1, 0, 0)
         rot = CATransform3DRotate(rot, CGFloat(roll * .pi / 180.0), 0, 0, 1)
@@ -56,7 +56,7 @@ struct PerspectiveTiltEffect: GeometryEffect {
     }
 }
 
-// MARK: - Sculpted Matte Black Vector RC003 Remote (Unified Rigid 3D Surface + Hit Layer)
+// MARK: - Sculpted Matte Black Vector RC003 Remote (Monochrome Platinum Spotlight + Rigid 3D Surface)
 
 struct RemoteVisualView: View {
     @Environment(\.colorScheme) private var colorScheme
@@ -91,20 +91,19 @@ struct RemoteVisualView: View {
         let yawRad = tilt.yaw * .pi / 180.0
         let pitchRad = tilt.pitch * .pi / 180.0
         return CGSize(
-            width: -sin(yawRad) * 16.0,
-            height: sin(pitchRad) * 12.0
+            width: -sin(yawRad) * 14.0,
+            height: sin(pitchRad) * 10.0
         )
     }
 
     var body: some View {
         let sideOffset = focusSideOffset
-        // Extra padding around 140x368 so side thickness extrusion & drop shadow never clip inside drawingGroup
         let padX: CGFloat = 28
         let padY: CGFloat = 28
 
         ZStack {
             // 1. Flattened 2x supersampled Metal plane: chassis + side wall + ALL 13 button icons
-            //    deform together under the exact same 3D perspective matrix with zero flat-floating glyphs.
+            //    deform together under the exact same 3D perspective matrix.
             ZStack(alignment: .topLeading) {
                 if abs(sideOffset.width) > 0.2 || abs(sideOffset.height) > 0.2 {
                     sideThicknessExtrusion(offset: sideOffset)
@@ -113,14 +112,13 @@ struct RemoteVisualView: View {
 
                 remoteChassis
                     .shadow(
-                        color: Color.black.opacity(colorScheme == .dark ? 0.42 : 0.20),
-                        radius: editingKey != nil ? 14 : 11,
+                        color: Color.black.opacity(colorScheme == .dark ? 0.46 : 0.22),
+                        radius: editingKey != nil ? 16 : 12,
                         x: sideOffset.width * 0.55,
-                        y: editingKey != nil ? 9 : 6
+                        y: editingKey != nil ? 10 : 7
                     )
                     .offset(x: padX, y: padY)
 
-                // All 13 button faces & icons fused onto the exact same front plane
                 ZStack(alignment: .topLeading) {
                     roundButtonArtwork(.power, center: RemoteLayout.remoteButtonCenter(for: .power))
                     roundButtonArtwork(.voice, center: RemoteLayout.remoteButtonCenter(for: .voice))
@@ -152,7 +150,6 @@ struct RemoteVisualView: View {
                 height: RemoteLayout.remoteHeight + padY * 2,
                 alignment: .topLeading
             )
-            // 2x supersampling before Metal rasterization keeps macro 1.66x zoom razor-sharp
             .scaleEffect(2.0)
             .frame(
                 width: (RemoteLayout.remoteWidth + padX * 2) * 2,
@@ -166,7 +163,7 @@ struct RemoteVisualView: View {
             )
             .allowsHitTesting(false)
 
-            // 2. Unified 13-key hit-testing layer in exact 140x368 local coordinates (inverse-projected automatically)
+            // 2. Unified 13-key hit-testing layer in exact 140x368 local coordinates
             Color.clear
                 .frame(width: RemoteLayout.remoteWidth, height: RemoteLayout.remoteHeight)
                 .contentShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
@@ -199,7 +196,7 @@ struct RemoteVisualView: View {
         .animation(.easeOut(duration: 0.18), value: isDimmed)
     }
 
-    // MARK: - Side Thickness Extrusion (Action Button Side-Profile Depth)
+    // MARK: - Side Thickness Extrusion
 
     private func sideThicknessExtrusion(offset: CGSize) -> some View {
         let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
@@ -288,7 +285,7 @@ struct RemoteVisualView: View {
             .frame(width: RemoteLayout.remoteWidth, height: RemoteLayout.remoteHeight)
     }
 
-    // MARK: - Round Button Artwork
+    // MARK: - Round Button Artwork (Monochrome Luminous Spotlight)
 
     private func roundButtonArtwork(_ key: RemoteKey, center: CGPoint) -> some View {
         let pressed = pressedKeys.contains(key)
@@ -305,8 +302,8 @@ struct RemoteVisualView: View {
                 .fill(
                     RadialGradient(
                         colors: [
-                            Color(white: pressed ? 0.18 : (hovered ? 0.33 : 0.27)),
-                            Color(white: pressed ? 0.12 : (hovered ? 0.22 : 0.18)),
+                            Color(white: pressed ? 0.22 : (selected ? 0.36 : (hovered ? 0.33 : 0.27))),
+                            Color(white: pressed ? 0.15 : (selected ? 0.25 : (hovered ? 0.22 : 0.18))),
                         ],
                         center: UnitPoint(x: 0.38, y: 0.32),
                         startRadius: 1,
@@ -319,7 +316,7 @@ struct RemoteVisualView: View {
                         .strokeBorder(
                             LinearGradient(
                                 colors: [
-                                    Color.white.opacity(pressed ? 0.08 : 0.24),
+                                    Color.white.opacity(pressed ? 0.10 : 0.24),
                                     Color.black.opacity(0.40),
                                 ],
                                 startPoint: .top,
@@ -330,13 +327,13 @@ struct RemoteVisualView: View {
                 )
                 .overlay(
                     Circle()
-                        .fill(Color.accentColor.opacity(pressed ? 0.30 : (selected ? 0.18 : 0)))
+                        .fill(Color.white.opacity(pressed ? 0.22 : (selected ? 0.14 : 0)))
                 )
                 .overlay(
                     Circle()
                         .strokeBorder(
-                            Color.accentColor.opacity(pressed ? 0.95 : (selected ? 0.85 : 0)),
-                            lineWidth: pressed || selected ? 1.5 : 0
+                            Color.white.opacity(pressed ? 0.95 : (selected ? 0.85 : 0)),
+                            lineWidth: pressed || selected ? 1.4 : 0
                         )
                 )
 
@@ -348,7 +345,7 @@ struct RemoteVisualView: View {
 
     @ViewBuilder
     private func roundButtonGlyph(for key: RemoteKey, emphasized: Bool) -> some View {
-        let fg = Color.white.opacity(emphasized ? 0.96 : 0.72)
+        let fg = Color.white.opacity(emphasized ? 0.98 : 0.72)
         if key == .tv {
             Text("TV")
                 .font(.system(size: 18, weight: .semibold, design: .rounded))
@@ -440,14 +437,14 @@ struct RemoteVisualView: View {
             sector
                 .fill(
                     pressed
-                        ? Color.accentColor.opacity(0.40)
+                        ? Color.white.opacity(0.26)
                         : (selected
-                            ? Color.accentColor.opacity(0.24)
-                            : (hovered ? Color.white.opacity(0.11) : Color.clear))
+                            ? Color.white.opacity(0.18)
+                            : (hovered ? Color.white.opacity(0.10) : Color.clear))
                 )
                 .overlay(
                     sector.stroke(
-                        Color.accentColor.opacity(pressed ? 0.92 : (selected ? 0.72 : 0)),
+                        Color.white.opacity(pressed ? 0.90 : (selected ? 0.74 : 0)),
                         lineWidth: pressed || selected ? 1.2 : 0
                     )
                 )
@@ -455,7 +452,7 @@ struct RemoteVisualView: View {
             Circle()
                 .fill(
                     pressed || selected
-                        ? Color.white.opacity(0.95)
+                        ? Color.white
                         : Color.white.opacity(hovered ? 0.78 : 0.44)
                 )
                 .frame(width: 3.5, height: 3.5)
@@ -475,8 +472,8 @@ struct RemoteVisualView: View {
             .fill(
                 RadialGradient(
                     colors: [
-                        Color(white: pressed ? 0.17 : (hovered ? 0.34 : 0.27)),
-                        Color(white: pressed ? 0.12 : (hovered ? 0.21 : 0.17)),
+                        Color(white: pressed ? 0.22 : (selected ? 0.36 : (hovered ? 0.34 : 0.27))),
+                        Color(white: pressed ? 0.14 : (selected ? 0.24 : (hovered ? 0.21 : 0.17))),
                     ],
                     center: UnitPoint(x: 0.36, y: 0.32),
                     startRadius: 2,
@@ -489,7 +486,7 @@ struct RemoteVisualView: View {
                     .strokeBorder(
                         LinearGradient(
                             colors: [
-                                Color.white.opacity(pressed ? 0.08 : 0.26),
+                                Color.white.opacity(pressed ? 0.10 : 0.26),
                                 Color.black.opacity(0.42),
                             ],
                             startPoint: .top,
@@ -500,13 +497,13 @@ struct RemoteVisualView: View {
             )
             .overlay(
                 Circle()
-                    .fill(Color.accentColor.opacity(pressed ? 0.32 : (selected ? 0.18 : 0)))
+                    .fill(Color.white.opacity(pressed ? 0.22 : (selected ? 0.14 : 0)))
             )
             .overlay(
                 Circle()
                     .strokeBorder(
-                        Color.accentColor.opacity(pressed ? 0.95 : (selected ? 0.85 : 0)),
-                        lineWidth: pressed || selected ? 1.5 : 0
+                        Color.white.opacity(pressed ? 0.95 : (selected ? 0.85 : 0)),
+                        lineWidth: pressed || selected ? 1.4 : 0
                     )
             )
             .scaleEffect(pressed && !reduceMotion ? 0.96 : 1.0)
@@ -548,14 +545,14 @@ struct RemoteVisualView: View {
                             Rectangle()
                                 .fill(
                                     upPressed
-                                        ? Color.accentColor.opacity(0.34)
+                                        ? Color.white.opacity(0.24)
                                         : (upSelected
-                                            ? Color.accentColor.opacity(0.18)
-                                            : (upHovered ? Color.white.opacity(0.10) : Color.clear))
+                                            ? Color.white.opacity(0.16)
+                                            : (upHovered ? Color.white.opacity(0.09) : Color.clear))
                                 )
                             Image(systemName: "plus")
                                 .font(.system(size: 22, weight: .semibold))
-                                .foregroundStyle(Color.white.opacity(upPressed || upSelected || upHovered ? 0.96 : 0.72))
+                                .foregroundStyle(Color.white.opacity(upPressed || upSelected || upHovered ? 0.98 : 0.72))
                                 .scaleEffect(0.5)
                         }
                         .frame(width: w, height: h / 2)
@@ -564,14 +561,14 @@ struct RemoteVisualView: View {
                             Rectangle()
                                 .fill(
                                     downPressed
-                                        ? Color.accentColor.opacity(0.34)
+                                        ? Color.white.opacity(0.24)
                                         : (downSelected
-                                            ? Color.accentColor.opacity(0.18)
-                                            : (downHovered ? Color.white.opacity(0.10) : Color.clear))
+                                            ? Color.white.opacity(0.16)
+                                            : (downHovered ? Color.white.opacity(0.09) : Color.clear))
                                 )
                             Image(systemName: "minus")
                                 .font(.system(size: 22, weight: .semibold))
-                                .foregroundStyle(Color.white.opacity(downPressed || downSelected || downHovered ? 0.96 : 0.72))
+                                .foregroundStyle(Color.white.opacity(downPressed || downSelected || downHovered ? 0.98 : 0.72))
                                 .scaleEffect(0.5)
                         }
                         .frame(width: w, height: h / 2)
@@ -588,10 +585,10 @@ struct RemoteVisualView: View {
                 .overlay(
                     Capsule(style: .circular)
                         .strokeBorder(
-                            Color.accentColor.opacity(
-                                (upPressed || downPressed) ? 0.94 : ((upSelected || downSelected) ? 0.82 : 0)
+                            Color.white.opacity(
+                                (upPressed || downPressed) ? 0.95 : ((upSelected || downSelected) ? 0.82 : 0)
                             ),
-                            lineWidth: (upPressed || downPressed || upSelected || downSelected) ? 1.5 : 0
+                            lineWidth: (upPressed || downPressed || upSelected || downSelected) ? 1.4 : 0
                         )
                 )
         }

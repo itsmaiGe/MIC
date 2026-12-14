@@ -111,7 +111,42 @@ final class FirstClickNSView: NSView {
     }
 }
 
-// MARK: - Shared Pure-White / Liquid Glass Floating Menu Surface & Row
+// MARK: - Unified Monochrome Liquid Glass Surface & Controls (Zero Mixed Legacy Styles)
+
+struct MonochromeSwitch: View {
+    @Environment(\.colorScheme) private var colorScheme
+    let isOn: Bool
+    let isEnabled: Bool
+    let onToggle: (Bool) -> Void
+
+    var body: some View {
+        let trackFill: Color = isOn
+            ? Color.primary.opacity(colorScheme == .dark ? 0.88 : 0.84)
+            : Color.primary.opacity(0.15)
+        let thumbFill: Color = isOn
+            ? (colorScheme == .dark ? Color.black.opacity(0.92) : Color.white)
+            : Color.white.opacity(colorScheme == .dark ? 0.82 : 0.96)
+
+        ZStack(alignment: isOn ? .trailing : .leading) {
+            Capsule(style: .continuous)
+                .fill(trackFill)
+                .frame(width: 34, height: 19)
+
+            Circle()
+                .fill(thumbFill)
+                .frame(width: 15, height: 15)
+                .shadow(color: Color.black.opacity(0.16), radius: 1.5, y: 0.8)
+                .padding(.horizontal, 2)
+        }
+        .animation(.easeOut(duration: 0.16), value: isOn)
+        .overlay {
+            FirstClickHitButton(cornerRadius: 10, isEnabled: isEnabled, hoverAlpha: 0.0) {
+                onToggle(!isOn)
+            }
+        }
+        .opacity(isEnabled ? 1.0 : 0.38)
+    }
+}
 
 struct FloatingMenuCard<Content: View>: View {
     @Environment(\.colorScheme) private var colorScheme
@@ -119,29 +154,18 @@ struct FloatingMenuCard<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: RemoteLayout.menuCornerRadius, style: .continuous)
         VStack(alignment: .leading, spacing: 2) {
             content
         }
         .padding(6)
         .frame(width: width)
-        .background(
-            shape.fill(
-                colorScheme == .light
-                    ? Color.white.opacity(0.98)
-                    : Color(white: 0.18).opacity(0.94)
-            )
-        )
-        .overlay(
-            shape.strokeBorder(
-                colorScheme == .light
-                    ? Color.black.opacity(0.08)
-                    : Color.white.opacity(0.14),
-                lineWidth: 0.75
-            )
+        .glassEffect(
+            .regular.tint(colorScheme == .light ? Color.white.opacity(0.68) : Color.black.opacity(0.32)),
+            in: shape
         )
         .shadow(
-            color: Color.black.opacity(colorScheme == .light ? 0.14 : 0.42),
+            color: Color.black.opacity(colorScheme == .light ? 0.12 : 0.38),
             radius: 16,
             x: 0,
             y: 6
@@ -162,12 +186,12 @@ struct FloatingMenuRow: View {
             if let systemImage {
                 Image(systemName: systemImage)
                     .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(isDestructive ? Color.red : (isSelected ? Color.accentColor : Color.secondary))
+                    .foregroundStyle(isDestructive ? Color.red : (isSelected ? Color.primary : Color.secondary))
                     .frame(width: 15)
             } else {
                 Image(systemName: "checkmark")
                     .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(Color.primary)
                     .opacity(isSelected ? 1.0 : 0.0)
                     .frame(width: 15)
             }
@@ -194,7 +218,7 @@ struct FloatingMenuRow: View {
     }
 }
 
-// MARK: - Key Focus Editor Card (Right Side of Expanded Focus Window)
+// MARK: - Key Focus Editor Card (Unified Monochrome Liquid Glass)
 
 struct KeyFocusEditorCard: View {
     let key: RemoteKey
@@ -212,7 +236,7 @@ struct KeyFocusEditorCard: View {
         let doubleMenuOpen = (ui.activeDropdown == .actionPicker(key: key, slot: .double))
 
         VStack(alignment: .leading, spacing: 14) {
-            // Header: circular back button + key icon & title
+            // Header: circular back button + monochrome key badge & title
             HStack(spacing: 8) {
                 Image(systemName: "chevron.left")
                     .font(.system(size: 11.5, weight: .semibold))
@@ -220,7 +244,7 @@ struct KeyFocusEditorCard: View {
                     .frame(width: 26, height: 26)
                     .background(
                         Circle()
-                            .fill(Color.primary.opacity(0.07))
+                            .fill(Color.primary.opacity(0.065))
                             .overlay(
                                 Circle()
                                     .strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.6)
@@ -234,8 +258,8 @@ struct KeyFocusEditorCard: View {
 
                 HStack(spacing: 6) {
                     Image(systemName: RemoteLayout.symbolName(for: key))
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(Color.accentColor)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.secondary)
                     Text(key.displayName)
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(.primary)
@@ -245,7 +269,7 @@ struct KeyFocusEditorCard: View {
             }
 
             Divider()
-                .opacity(0.16)
+                .opacity(0.15)
 
             // Single press
             VStack(alignment: .leading, spacing: 6) {
@@ -311,24 +335,19 @@ struct KeyFocusEditorCard: View {
                 }
             }
 
-            // Repeat on hold
+            // Repeat on hold (monochrome Liquid Glass switch — zero old blue toggle)
             HStack {
                 Text("长按连发")
                     .font(.system(size: 12.5))
                     .foregroundStyle(.primary)
                 Spacer()
-                Toggle(
-                    "",
-                    isOn: Binding(
-                        get: { binding.repeatOnHold },
-                        set: { controller.updateRepeat(for: key, enabled: $0) }
-                    )
-                )
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .controlSize(.small)
+                MonochromeSwitch(
+                    isOn: binding.repeatOnHold,
+                    isEnabled: binding.canRepeat && !isRecordingAny
+                ) { enabled in
+                    controller.updateRepeat(for: key, enabled: enabled)
+                }
             }
-            .disabled(!binding.canRepeat || isRecordingAny)
             .opacity(binding.canRepeat ? 1.0 : 0.42)
 
             // Contextual note
@@ -343,14 +362,14 @@ struct KeyFocusEditorCard: View {
             }
 
             Divider()
-                .opacity(0.16)
+                .opacity(0.15)
 
             // Footer: reset this key
             HStack {
                 Spacer()
                 Text("恢复此键默认")
                     .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(isDefault || isRecordingAny ? Color.secondary.opacity(0.45) : Color.accentColor)
+                    .foregroundStyle(isDefault || isRecordingAny ? Color.secondary.opacity(0.40) : Color.primary.opacity(0.80))
                     .padding(.horizontal, 6)
                     .padding(.vertical, 3)
                     .overlay {
@@ -366,7 +385,7 @@ struct KeyFocusEditorCard: View {
         }
         .padding(16)
         .frame(width: RemoteLayout.focusEditorWidth)
-        .glassEffect(.regular, in: .rect(cornerRadius: RemoteLayout.editorCornerRadius, style: .continuous))
+        .glassEffect(.regular, in: .rect(cornerRadius: RemoteLayout.cardCornerRadius, style: .continuous))
         .onDisappear {
             controller.cancelShortcutRecording()
         }
@@ -388,18 +407,18 @@ struct KeyFocusEditorCard: View {
             Spacer(minLength: 4)
             Image(systemName: "chevron.up.chevron.down")
                 .font(.system(size: 9.5, weight: .semibold))
-                .foregroundStyle(isActive ? Color.accentColor : Color.secondary)
+                .foregroundStyle(isActive ? Color.primary : Color.secondary)
         }
         .padding(.horizontal, 10)
         .frame(maxWidth: .infinity)
         .frame(height: 32)
         .background(
             RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(Color.primary.opacity(isActive ? 0.10 : 0.06))
+                .fill(Color.primary.opacity(isActive ? 0.10 : 0.055))
                 .overlay(
                     RoundedRectangle(cornerRadius: 9, style: .continuous)
                         .strokeBorder(
-                            isActive ? Color.accentColor.opacity(0.65) : Color.primary.opacity(0.16),
+                            Color.primary.opacity(isActive ? 0.38 : 0.14),
                             lineWidth: isActive ? 1.0 : 0.75
                         )
                 )
@@ -417,14 +436,14 @@ struct KeyFocusEditorCard: View {
     ) -> some View {
         Image(systemName: "keyboard")
             .font(.system(size: 12, weight: .medium))
-            .foregroundStyle(disabled ? Color.secondary.opacity(0.45) : Color.primary.opacity(0.82))
+            .foregroundStyle(disabled ? Color.secondary.opacity(0.45) : Color.primary.opacity(0.80))
             .frame(width: 32, height: 32)
             .background(
                 RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .fill(Color.primary.opacity(0.06))
+                    .fill(Color.primary.opacity(0.055))
                     .overlay(
                         RoundedRectangle(cornerRadius: 9, style: .continuous)
-                            .strokeBorder(Color.primary.opacity(0.16), lineWidth: 0.75)
+                            .strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.75)
                     )
             )
             .overlay {
@@ -434,7 +453,7 @@ struct KeyFocusEditorCard: View {
     }
 }
 
-// MARK: - Pure-White / Glass Action Picker Floating Dropdown (Zero Legacy NSMenu)
+// MARK: - Unified Liquid Glass Action Picker Floating Dropdown
 
 struct ActionPickerFloatingMenu: View {
     let key: RemoteKey
@@ -449,7 +468,6 @@ struct ActionPickerFloatingMenu: View {
 
         FloatingMenuCard(width: 222) {
             if let submenu {
-                // Drill-down submenu header
                 HStack(spacing: 6) {
                     Image(systemName: "chevron.left")
                         .font(.system(size: 10.5, weight: .semibold))
@@ -468,7 +486,7 @@ struct ActionPickerFloatingMenu: View {
                 }
 
                 Divider()
-                    .opacity(0.18)
+                    .opacity(0.16)
                     .padding(.vertical, 2)
 
                 switch submenu {
@@ -495,7 +513,6 @@ struct ActionPickerFloatingMenu: View {
                     }
                 }
             } else {
-                // Root menu
                 FloatingMenuRow(title: "录制快捷键…", systemImage: "keyboard") {
                     controller.ui.closeDropdown()
                     controller.startShortcutRecording(for: key, slot: slot)
@@ -508,35 +525,23 @@ struct ActionPickerFloatingMenu: View {
                 }
 
                 Divider()
-                    .opacity(0.18)
+                    .opacity(0.16)
                     .padding(.vertical, 2)
 
-                FloatingMenuRow(
-                    title: "右键",
-                    isSelected: isRightClick(current),
-                    hasSubmenu: true
-                ) {
+                FloatingMenuRow(title: "右键", isSelected: isRightClick(current), hasSubmenu: true) {
                     controller.ui.activeSubmenu = .rightClick
                 }
 
-                FloatingMenuRow(
-                    title: "系统",
-                    isSelected: isSystem(current),
-                    hasSubmenu: true
-                ) {
+                FloatingMenuRow(title: "系统", isSelected: isSystem(current), hasSubmenu: true) {
                     controller.ui.activeSubmenu = .system
                 }
 
-                FloatingMenuRow(
-                    title: "媒体",
-                    isSelected: isMedia(current),
-                    hasSubmenu: true
-                ) {
+                FloatingMenuRow(title: "媒体", isSelected: isMedia(current), hasSubmenu: true) {
                     controller.ui.activeSubmenu = .media
                 }
 
                 Divider()
-                    .opacity(0.18)
+                    .opacity(0.16)
                     .padding(.vertical, 2)
 
                 FloatingMenuRow(title: "不做任何事", isSelected: current == .none) {

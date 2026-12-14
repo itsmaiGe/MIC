@@ -101,31 +101,32 @@ struct ShortcutRecorderInlineView: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: "keyboard")
-                .font(.caption)
-                .foregroundStyle(Color.accentColor)
+            Circle()
+                .fill(Color.primary)
+                .frame(width: 6, height: 6)
             Text("请按下快捷键…")
-                .font(.system(size: 12))
+                .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(.primary)
                 .lineLimit(1)
             Spacer(minLength: 4)
-            Button(action: onCancel) {
-                Image(systemName: "xmark.circle.fill")
-                    .font(.system(size: 13))
-                    .foregroundStyle(.secondary)
-            }
-            .buttonStyle(.plain)
-            .help("取消录制")
+            Image(systemName: "xmark")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .frame(width: 22, height: 22)
+                .overlay {
+                    FirstClickHitButton(cornerRadius: 11, tooltip: "取消录制", hoverAlpha: 0.08, action: onCancel)
+                }
         }
-        .padding(.horizontal, 9)
-        .padding(.vertical, 4)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.leading, 10)
+        .padding(.trailing, 5)
+        .frame(maxWidth: .infinity)
+        .frame(height: 32)
         .background(
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .fill(Color.accentColor.opacity(0.14))
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .fill(Color.primary.opacity(0.09))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .stroke(Color.accentColor.opacity(0.65), lineWidth: 1)
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .strokeBorder(Color.primary.opacity(0.45), lineWidth: 1.0)
                 )
         )
     }

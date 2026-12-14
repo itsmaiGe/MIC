@@ -43,7 +43,6 @@ private struct InlineBatteryIcon: View {
                         .padding(.leading, 1.5)
                 }
 
-                // Dual-layer split contrast text (iOS battery inside-number legibility)
                 Text(label)
                     .font(.system(size: 9.5, weight: .bold, design: .rounded).monospacedDigit())
                     .foregroundStyle(clamped == nil ? .secondary : textOnEmpty)
@@ -69,9 +68,10 @@ private struct InlineBatteryIcon: View {
     }
 }
 
-// MARK: - Main Settings View (Portrait Showcase -> Smooth Horizontal Focus Expansion)
+// MARK: - Main Settings View (Unified Monochrome Liquid Glass + Whole-Remote 3D Focus)
 
 struct SettingsView: View {
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let controller: AppController
@@ -103,12 +103,12 @@ struct SettingsView: View {
                     }
             }
 
-            // Left Showcase Stage (width pinned to overviewWidth = 276pt so expansion feels rock-solid)
+            // Left Showcase Stage: Whole unclipped remote (ZERO ugly top/bottom fade masks!)
             let tilt = reduceMotion ? (pitch: 0.0, yaw: 0.0, roll: 0.0) : RemoteLayout.focusTilt(for: ui.editingKey)
             let targetCenter = RemoteLayout.remoteCenter(for: ui.editingKey)
             let focusAnchor = UnitPoint(
                 x: targetCenter.x / RemoteLayout.overviewWidth,
-                y: RemoteLayout.focusSpotlightY / RemoteLayout.panelHeight
+                y: targetCenter.y / RemoteLayout.panelHeight
             )
 
             RemoteVisualView(
@@ -122,7 +122,6 @@ struct SettingsView: View {
             .scaleEffect(isFocused ? RemoteLayout.focusZoomScale : 1.0)
             .position(targetCenter)
             .frame(width: RemoteLayout.overviewWidth, height: RemoteLayout.panelHeight)
-            // Single unified 3D perspective matrix so chassis + ALL 13 button icons deform identically
             .modifier(
                 PerspectiveTiltEffect(
                     yaw: tilt.yaw,
@@ -131,29 +130,11 @@ struct SettingsView: View {
                     anchor: focusAnchor
                 )
             )
-            .mask(
-                LinearGradient(
-                    stops: isFocused
-                        ? [
-                            .init(color: .clear, location: 0.0),
-                            .init(color: .clear, location: 0.070),
-                            .init(color: .black, location: 0.115),
-                            .init(color: .black, location: 0.915),
-                            .init(color: .clear, location: 0.985),
-                        ]
-                        : [
-                            .init(color: .black, location: 0.0),
-                            .init(color: .black, location: 1.0),
-                        ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-            )
             .blur(radius: hasModalOverlay ? 7 : 0)
             .opacity(hasModalOverlay ? 0.18 : 1.0)
             .allowsHitTesting(!hasModalOverlay && !hasDropdown)
 
-            // Unified Bottom Liquid Glass Floating Dock (exact bottom-aligned bounds, never stretches across window)
+            // Unified Bottom Liquid Glass Floating Dock
             if !isFocused && !hasModalOverlay {
                 VStack(spacing: 0) {
                     Spacer(minLength: 0)
@@ -178,9 +159,8 @@ struct SettingsView: View {
                     ))
             }
 
-            // Pure-White / Glass Floating Dropdown Layer (Dock More Menu & Action Picker Menu)
+            // Unified Liquid Glass Floating Dropdown Layer
             if let dropdown = ui.activeDropdown {
-                // Click-outside dismissal scrim (acceptsFirstMouse so single click always closes cleanly)
                 FirstClickHitButton(cornerRadius: 0, hoverAlpha: 0.0) {
                     ui.closeDropdown()
                 }
@@ -204,7 +184,7 @@ struct SettingsView: View {
                     ActionPickerFloatingMenu(key: key, slot: slot, controller: controller)
                         .position(
                             x: RemoteLayout.focusEditorCenterX,
-                            y: slot == .single ? 242 : 272
+                            y: slot == .single ? 248 : 278
                         )
                         .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
                 }
@@ -249,7 +229,7 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: - Unified Bottom Floating Liquid Glass Dock (First-Click Reliable Buttons)
+    // MARK: - Unified Bottom Floating Liquid Glass Dock
 
     private func bottomFloatingDock(model: AppModel, ui: UIState) -> some View {
         Group {
@@ -268,7 +248,7 @@ struct SettingsView: View {
         return HStack(spacing: 6) {
             Image(systemName: RemoteLayout.symbolName(for: key))
                 .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(.secondary)
 
             Text(key.displayName)
                 .font(.system(size: 11.5, weight: .semibold))
@@ -290,7 +270,6 @@ struct SettingsView: View {
 
     private func idleDockPill(model: AppModel, ui: UIState) -> some View {
         HStack(spacing: 0) {
-            // Left: Permission Entry OR Device Status + Battery
             if model.shouldShowPermissionBanner {
                 HStack(spacing: 5) {
                     Circle()
@@ -349,10 +328,9 @@ struct SettingsView: View {
                 .fill(Color.primary.opacity(0.14))
                 .frame(width: 0.5, height: 14)
 
-            // Pause / Resume (first-click reliable AppKit trigger)
             Image(systemName: model.isPaused ? "play.fill" : "pause.fill")
                 .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(model.isPaused ? Color.accentColor : Color.primary)
+                .foregroundStyle(model.isPaused ? Color.orange : Color.primary)
                 .frame(width: 32, height: 30)
                 .overlay {
                     FirstClickHitButton(
@@ -364,10 +342,9 @@ struct SettingsView: View {
                     }
                 }
 
-            // More Options (opens crisp pure-white / glass floating menu)
             Image(systemName: "ellipsis")
                 .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(ui.activeDropdown == .dockMore ? Color.accentColor : Color.primary)
+                .foregroundStyle(ui.activeDropdown == .dockMore ? Color.primary : Color.primary.opacity(0.85))
                 .frame(width: 32, height: 30)
                 .overlay {
                     FirstClickHitButton(
@@ -382,7 +359,7 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: - Pure-White / Glass Dock More Menu (Zero Legacy NSMenu)
+    // MARK: - Unified Liquid Glass Dock More Menu
 
     private func dockMoreFloatingMenu(model: AppModel, ui: UIState) -> some View {
         let launchTitle: String = (model.launchAtLoginStatus == .requiresApproval)
@@ -402,7 +379,7 @@ struct SettingsView: View {
             }
 
             Divider()
-                .opacity(0.18)
+                .opacity(0.16)
                 .padding(.vertical, 2)
 
             FloatingMenuRow(title: "恢复全部默认…", systemImage: "arrow.counterclockwise") {
@@ -417,7 +394,7 @@ struct SettingsView: View {
             }
 
             Divider()
-                .opacity(0.18)
+                .opacity(0.16)
                 .padding(.vertical, 2)
 
             FloatingMenuRow(title: "退出 MIC", systemImage: "power", isDestructive: true) {
@@ -461,7 +438,7 @@ struct SettingsView: View {
             HStack(spacing: 8) {
                 Image(systemName: "hand.raised.circle.fill")
                     .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(.secondary)
                 Text("需要系统权限")
                     .font(.system(size: 13.5, weight: .semibold))
                     .foregroundStyle(.primary)
@@ -521,7 +498,7 @@ struct SettingsView: View {
         }
         .padding(16)
         .frame(width: 236)
-        .glassEffect(.regular, in: .rect(cornerRadius: RemoteLayout.editorCornerRadius, style: .continuous))
+        .glassEffect(.regular, in: .rect(cornerRadius: RemoteLayout.cardCornerRadius, style: .continuous))
     }
 
     private func permissionRow(
@@ -530,7 +507,10 @@ struct SettingsView: View {
         granted: Bool,
         action: @escaping () -> Void
     ) -> some View {
-        HStack(spacing: 8) {
+        let ctaBg: Color = colorScheme == .dark ? Color.white.opacity(0.90) : Color.primary.opacity(0.88)
+        let ctaFg: Color = colorScheme == .dark ? Color.black : Color.white
+
+        return HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .font(.system(size: 12.5, weight: .medium))
@@ -550,10 +530,10 @@ struct SettingsView: View {
             } else {
                 Text("开启")
                     .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(ctaFg)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 4)
-                    .background(Color.accentColor, in: Capsule())
+                    .background(ctaBg, in: Capsule())
                     .overlay {
                         FirstClickHitButton(cornerRadius: 12, hoverAlpha: 0.14, action: action)
                     }
@@ -563,7 +543,7 @@ struct SettingsView: View {
         .padding(.vertical, 8)
         .background(
             RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .fill(Color.primary.opacity(0.055))
+                .fill(Color.primary.opacity(0.05))
                 .overlay(
                     RoundedRectangle(cornerRadius: 11, style: .continuous)
                         .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.6)
@@ -612,6 +592,6 @@ struct SettingsView: View {
         }
         .padding(16)
         .frame(width: 232)
-        .glassEffect(.regular, in: .rect(cornerRadius: RemoteLayout.editorCornerRadius, style: .continuous))
+        .glassEffect(.regular, in: .rect(cornerRadius: RemoteLayout.cardCornerRadius, style: .continuous))
     }
 }

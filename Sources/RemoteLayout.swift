@@ -10,21 +10,26 @@ enum RemoteLayout {
     static let remoteWidth: CGFloat = 140
     static let remoteHeight: CGFloat = 368
     static let remoteTopY: CGFloat = 38
-    static let bottomDockCenterY: CGFloat = 435
 
-    // Action Button close-up focus mode geometry (full remote width stays 100% unclipped)
-    static let focusZoomScale: CGFloat = 1.66
+    // Gentle whole-remote focus (1.08x = 151x397 -> fits 100% inside 464pt height, ZERO crop, ZERO fade mask)
+    static let focusZoomScale: CGFloat = 1.08
     static let focusEditorWidth: CGFloat = 250
     static let focusEditorTrailingMargin: CGFloat = 16
-    static let focusSpotlightY: CGFloat = 234
+    static let focusSpotlightY: CGFloat = 240
 
     // Concentric Liquid Glass radii
     static let windowCornerRadius: CGFloat = 22
-    static let editorCornerRadius: CGFloat = 20
+    static let cardCornerRadius: CGFloat = 20
+    static let menuCornerRadius: CGFloat = 14
 
     static let remoteOverviewCenter = CGPoint(
         x: overviewWidth / 2,
         y: remoteTopY + remoteHeight / 2
+    )
+
+    static let remoteFocusCenter = CGPoint(
+        x: overviewWidth / 2,
+        y: focusSpotlightY
     )
 
     static var focusEditorCenterX: CGFloat {
@@ -60,51 +65,28 @@ enum RemoteLayout {
         }
     }
 
-    /// 针对每颗按键的微倾斜 3D 视角（单位：度）
+    /// 整机优雅微倾 3D 视角（单位：度）：随选中按键自然偏向该键，始终展示完整机身
     static func focusTilt(for key: RemoteKey?) -> (pitch: Double, yaw: Double, roll: Double) {
         guard let key else { return (0, 0, 0) }
         switch key {
-        case .power:      return (10, 18, -3.0)
-        case .voice:      return (10, -18, 3.0)
-        case .up:         return (15, 10, -1.8)
-        case .down:       return (-14, -10, 1.8)
-        case .left:       return (5, 19, -2.0)
-        case .right:      return (5, -19, 2.0)
-        case .ok:         return (9, 14, -1.8)
-        case .back:       return (-6, 18, -2.2)
-        case .home:       return (-8, 18, -2.2)
-        case .menu:       return (-10, 18, -2.5)
-        case .volumeUp:   return (-5, -20, 2.5)
-        case .volumeDown: return (-8, -20, 2.5)
-        case .tv:         return (-10, -18, 2.5)
+        case .power:      return (9, 16, -2.2)
+        case .voice:      return (9, -16, 2.2)
+        case .up:         return (12, 8, -1.2)
+        case .down:       return (-11, -8, 1.2)
+        case .left:       return (4, 17, -1.6)
+        case .right:      return (4, -17, 1.6)
+        case .ok:         return (7, 11, -1.2)
+        case .back:       return (-5, 16, -1.8)
+        case .home:       return (-7, 16, -1.8)
+        case .menu:       return (-9, 16, -2.0)
+        case .volumeUp:   return (-5, -17, 2.0)
+        case .volumeDown: return (-7, -17, 2.0)
+        case .tv:         return (-9, -16, 2.0)
         }
     }
 
-    /// 遥控器在特写态的中心坐标：与总览中心（x=138）几乎原地放大微倾，左右双向安全限位，绝不被截断
     static func remoteCenter(for editingKey: RemoteKey?) -> CGPoint {
-        guard let key = editingKey else {
-            return remoteOverviewCenter
-        }
-        let btn = remoteButtonCenter(for: key)
-        let dx = btn.x - remoteWidth / 2
-        let dy = btn.y - remoteHeight / 2
-
-        let halfW = (remoteWidth / 2) * focusZoomScale   // ~116.2
-        let halfH = (remoteHeight / 2) * focusZoomScale  // ~305.4
-
-        // 左侧视觉舞台宽 276pt（编辑卡从 x=282 开始）；左右各留安全边距
-        let minCenterX = 20 + halfW                      // ~136.2（左缘永不 < 20pt）
-        let maxCenterX = 266 - halfW                     // ~149.8（右缘含厚度挤出不碰编辑卡）
-        let idealX = 143 - dx * 0.24
-        let centerX = min(max(idealX, minCenterX), maxCenterX)
-
-        // 垂直方向平滑聚焦对应区域，上端避开系统红绿灯（y=33），下端露出圆润底边
-        let minCenterY = (panelHeight - 44) - halfH      // 下端键（菜单/TV）底边停在 y=420
-        let maxCenterY = 56 + halfH                      // 上端键（电源/语音）顶边停在 y=56
-        let idealY = focusSpotlightY - dy * focusZoomScale
-        let centerY = min(max(idealY, minCenterY), maxCenterY)
-
-        return CGPoint(x: centerX, y: centerY)
+        editingKey == nil ? remoteOverviewCenter : remoteFocusCenter
     }
 
     /// 方向盘统一极坐标命中测试（在 110×110 局部坐标系中，圆心为 (55, 55)）
@@ -128,7 +110,6 @@ enum RemoteLayout {
 
     /// 整机 13 键统一命中测试（在 140×368 局部坐标系中），确保与 3D 透视平面完全同步
     static func hitKey(at point: CGPoint) -> RemoteKey? {
-        // 1. 方向盘与中心 OK 键
         let wheelOriginX = dpadCenter.x - dpadFrameSize / 2
         let wheelOriginY = dpadCenter.y - dpadFrameSize / 2
         let wheelPoint = CGPoint(x: point.x - wheelOriginX, y: point.y - wheelOriginY)
@@ -136,13 +117,11 @@ enum RemoteLayout {
             return wheelHit
         }
 
-        // 2. 音量加减长条胶囊
         let rockerHitRect = volumeRockerRect.insetBy(dx: -1.5, dy: -1.5)
         if rockerHitRect.contains(point) {
             return point.y < volumeRockerRect.midY ? .volumeUp : .volumeDown
         }
 
-        // 3. 六颗圆形独立键
         let roundRadius = roundButtonDiameter / 2 + 2.0
         let roundKeys: [RemoteKey] = [.power, .voice, .back, .home, .menu, .tv]
         for key in roundKeys {
