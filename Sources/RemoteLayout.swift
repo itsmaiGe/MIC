@@ -2,25 +2,28 @@ import Foundation
 import CoreGraphics
 
 enum RemoteLayout {
-    // Portrait showcase in overview -> smooth rightward expansion in focus mode
+    // Portrait showcase in overview -> compact horizontal expansion in focus mode
     static let overviewWidth: CGFloat = 276
-    static let focusWidth: CGFloat = 548
+    static let focusWidth: CGFloat = 464
     static let panelHeight: CGFloat = 464
 
     static let remoteWidth: CGFloat = 140
     static let remoteHeight: CGFloat = 368
     static let remoteTopY: CGFloat = 38
 
+    // Bottom floating dock dimensions (steady width prevents abrupt jump on hover)
+    static let dockWidth: CGFloat = 154
+    static let dockHeight: CGFloat = 32
+
     // True local close-up zoom (1.66x): full width stays 100% unclipped horizontally
     static let focusZoomScale: CGFloat = 1.66
-    static let focusEditorWidth: CGFloat = 250
-    static let focusEditorTrailingMargin: CGFloat = 16
+    static let focusEditorWidth: CGFloat = 168
+    static let focusEditorTrailingMargin: CGFloat = 18
     static let focusSpotlightY: CGFloat = 234
 
     // Concentric Liquid Glass radii
-    static let windowCornerRadius: CGFloat = 22
-    static let cardCornerRadius: CGFloat = 20
-    static let menuCornerRadius: CGFloat = 14
+    static let cardCornerRadius: CGFloat = 18
+    static let menuCornerRadius: CGFloat = 16
 
     static let remoteOverviewCenter = CGPoint(
         x: overviewWidth / 2,
@@ -80,7 +83,7 @@ enum RemoteLayout {
         }
     }
 
-    /// 局部放大特写中心坐标：左右双向严格限位确保整段宽度完整可见，上下温和限位让首尾端自然露圆角
+    /// 局部放大特写中心坐标：左右双向限位确保整段宽度完整可见，上下温和限位让首尾端自然露圆角
     static func remoteCenter(for editingKey: RemoteKey?) -> CGPoint {
         guard let key = editingKey else {
             return remoteOverviewCenter
@@ -93,8 +96,8 @@ enum RemoteLayout {
         let halfH = (remoteHeight / 2) * focusZoomScale  // ~305.4
 
         let minCenterX = 20 + halfW                      // ~136.2
-        let maxCenterX = 266 - halfW                     // ~149.8
-        let idealX = 143 - dx * 0.24
+        let maxCenterX = 262 - halfW                     // ~145.8
+        let idealX = 141 - dx * 0.22
         let centerX = min(max(idealX, minCenterX), maxCenterX)
 
         let minCenterY = (panelHeight - 44) - halfH      // 下端键（菜单/TV）露出完整圆润底边（y=420）

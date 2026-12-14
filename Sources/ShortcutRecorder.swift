@@ -117,13 +117,13 @@ struct ShortcutRecorderInlineView: View {
                     FirstClickHitButton(cornerRadius: 11, tooltip: "取消录制", hoverAlpha: 0.08, action: onCancel)
                 }
         }
-        .padding(.leading, 10)
-        .padding(.trailing, 5)
+        .padding(.leading, 12)
+        .padding(.trailing, 6)
         .frame(maxWidth: .infinity)
-        .frame(height: 32)
-        .glassEffect(.clear, in: .rect(cornerRadius: 10, style: .continuous))
+        .frame(height: 34)
+        .glassEffect(.regular, in: .rect(cornerRadius: 11, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
                 .strokeBorder(Color.primary.opacity(0.32), lineWidth: 0.9)
         )
     }

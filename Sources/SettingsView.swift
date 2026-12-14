@@ -105,12 +105,13 @@ struct SettingsView: View {
                     }
             }
 
-            // Left Showcase Stage: True local close-up with organic wide smoothstep depth feathering
+            // Full-width unified stage (NEVER clipped at x=276 -> zero vertical split seam between left & right!)
+            let stageWidth = isFocused ? RemoteLayout.focusWidth : RemoteLayout.overviewWidth
             let tilt = reduceMotion ? (pitch: 0.0, yaw: 0.0, roll: 0.0) : RemoteLayout.focusTilt(for: ui.editingKey)
             let targetCenter = RemoteLayout.remoteCenter(for: ui.editingKey)
             let overflow = RemoteLayout.focusOverflow(for: ui.editingKey)
             let focusAnchor = UnitPoint(
-                x: targetCenter.x / RemoteLayout.overviewWidth,
+                x: targetCenter.x / stageWidth,
                 y: RemoteLayout.focusSpotlightY / RemoteLayout.panelHeight
             )
 
@@ -124,7 +125,7 @@ struct SettingsView: View {
             )
             .scaleEffect(isFocused ? RemoteLayout.focusZoomScale : 1.0)
             .position(targetCenter)
-            .frame(width: RemoteLayout.overviewWidth, height: RemoteLayout.panelHeight)
+            .frame(width: stageWidth, height: RemoteLayout.panelHeight)
             .modifier(
                 PerspectiveTiltEffect(
                     yaw: tilt.yaw,
@@ -222,43 +223,31 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: - Unified Bottom Floating Liquid Glass Dock
+    // MARK: - Unified Bottom Floating Liquid Glass Dock (Steady Width + Smooth Crossfade + Inset Hover)
 
     private func bottomFloatingDock(model: AppModel, ui: UIState) -> some View {
-        Group {
+        ZStack {
             if let hoveredKey = ui.hoveredKey, ui.activeDropdown == nil {
                 hoverHudPill(for: hoveredKey, model: model)
+                    .transition(.opacity)
             } else {
                 idleDockPill(model: model, ui: ui)
+                    .transition(.opacity)
             }
         }
-        .frame(height: 30)
+        .frame(width: RemoteLayout.dockWidth, height: RemoteLayout.dockHeight)
         .glassEffect(.regular, in: .capsule)
+        .animation(reduceMotion ? .easeOut(duration: 0.12) : .easeInOut(duration: 0.18), value: ui.hoveredKey != nil)
     }
 
+    /// 悬停速览只显示映射结果本身（不重复显示按键名和图标）
     private func hoverHudPill(for key: RemoteKey, model: AppModel) -> some View {
-        let summary = keyMappingSummary(for: key, config: model.config)
-        return HStack(spacing: 6) {
-            Image(systemName: RemoteLayout.symbolName(for: key))
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(.secondary)
-
-            Text(key.displayName)
-                .font(.system(size: 11.5, weight: .semibold))
-                .foregroundStyle(.primary)
-
-            Text("·")
-                .font(.system(size: 11.5, weight: .medium))
-                .foregroundStyle(.tertiary)
-
-            Text(summary)
-                .font(.system(size: 11.5, weight: .medium))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .truncationMode(.tail)
-        }
-        .padding(.horizontal, 13)
-        .frame(maxWidth: RemoteLayout.overviewWidth - 36)
+        Text(keyMappingSummary(for: key, config: model.config))
+            .font(.system(size: 12, weight: .medium))
+            .foregroundStyle(.primary)
+            .lineLimit(1)
+            .truncationMode(.tail)
+            .padding(.horizontal, 14)
     }
 
     private func idleDockPill(model: AppModel, ui: UIState) -> some View {
@@ -272,12 +261,12 @@ struct SettingsView: View {
                         .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(.primary)
                 }
-                .padding(.leading, 12)
-                .padding(.trailing, 10)
-                .frame(height: 30)
+                .frame(maxWidth: .infinity)
+                .frame(height: RemoteLayout.dockHeight)
                 .overlay {
                     FirstClickHitButton(
-                        cornerRadius: 15,
+                        cornerRadius: 13,
+                        inset: 3,
                         tooltip: "点击查看并开启所需系统权限",
                         hoverAlpha: 0.08
                     ) {
@@ -299,9 +288,9 @@ struct SettingsView: View {
                         Image(systemName: "exclamationmark.circle.fill")
                             .font(.system(size: 11))
                             .foregroundStyle(.orange)
-                            .frame(width: 18, height: 18)
+                            .frame(width: 20, height: 20)
                             .overlay {
-                                FirstClickHitButton(cornerRadius: 9, tooltip: err, hoverAlpha: 0.08) {
+                                FirstClickHitButton(cornerRadius: 9, inset: 2, tooltip: err, hoverAlpha: 0.08) {
                                     if case .failed = model.mappingState {
                                         controller.retryMappingSync()
                                     } else {
@@ -311,9 +300,8 @@ struct SettingsView: View {
                             }
                     }
                 }
-                .padding(.leading, 12)
-                .padding(.trailing, 10)
-                .frame(height: 30)
+                .frame(maxWidth: .infinity)
+                .frame(height: RemoteLayout.dockHeight)
                 .help(model.menuStatusLine)
             }
 
@@ -324,10 +312,11 @@ struct SettingsView: View {
             Image(systemName: model.isPaused ? "play.fill" : "pause.fill")
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(model.isPaused ? Color.orange : Color.primary)
-                .frame(width: 32, height: 30)
+                .frame(width: 32, height: RemoteLayout.dockHeight)
                 .overlay {
                     FirstClickHitButton(
-                        cornerRadius: 15,
+                        cornerRadius: 13,
+                        inset: 3,
                         tooltip: model.isPaused ? "恢复映射" : "暂停映射",
                         hoverAlpha: 0.09
                     ) {
@@ -338,10 +327,11 @@ struct SettingsView: View {
             Image(systemName: "ellipsis")
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(ui.activeDropdown == .dockMore ? Color.primary : Color.primary.opacity(0.85))
-                .frame(width: 32, height: 30)
+                .frame(width: 32, height: RemoteLayout.dockHeight)
                 .overlay {
                     FirstClickHitButton(
-                        cornerRadius: 15,
+                        cornerRadius: 13,
+                        inset: 3,
                         tooltip: "更多选项",
                         hoverAlpha: 0.09
                     ) {
@@ -352,27 +342,29 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: - Unified Liquid Glass Dock More Menu
+    // MARK: - Compact Pure Liquid Glass Dock More Menu
 
     private func dockMoreFloatingMenu(model: AppModel, ui: UIState) -> some View {
         let launchTitle: String = (model.launchAtLoginStatus == .requiresApproval)
             ? "开机自启（需批准）"
             : "开机自启"
 
-        return FloatingMenuCard(width: 188) {
+        return FloatingMenuCard(width: 162) {
             FloatingMenuRow(title: launchTitle, isSelected: model.launchAtLogin) {
                 controller.setLaunchAtLogin(!model.launchAtLogin)
                 ui.closeDropdown()
             }
+            .id("dock-launch")
 
             if model.shouldShowPermissionBanner {
                 FloatingMenuRow(title: "查看系统权限…", systemImage: "hand.raised") {
                     controller.openPermissionSheet()
                 }
+                .id("dock-perm")
             }
 
             Divider()
-                .opacity(0.16)
+                .opacity(0.15)
                 .padding(.vertical, 2)
 
             FloatingMenuRow(title: "恢复全部默认…", systemImage: "arrow.counterclockwise") {
@@ -380,20 +372,23 @@ struct SettingsView: View {
                 ui.showPermissionSheet = false
                 ui.showResetAllConfirmation = true
             }
+            .id("dock-reset")
 
             FloatingMenuRow(title: "显示配置文件", systemImage: "folder") {
                 ui.closeDropdown()
                 controller.revealConfigFile()
             }
+            .id("dock-config")
 
             Divider()
-                .opacity(0.16)
+                .opacity(0.15)
                 .padding(.vertical, 2)
 
             FloatingMenuRow(title: "退出 MIC", systemImage: "power", isDestructive: true) {
                 ui.closeDropdown()
                 controller.quitApp()
             }
+            .id("dock-quit")
         }
     }
 

@@ -1,10 +1,11 @@
 import SwiftUI
 import AppKit
 
-// MARK: - Rock-Solid First-Click AppKit Hit Overlay (Never Swallowed by Window Drag or Inactive Focus)
+// MARK: - Rock-Solid First-Click AppKit Hit Overlay (Zero Stale Hover on View Reuse)
 
 struct FirstClickHitButton: NSViewRepresentable {
     var cornerRadius: CGFloat = 8
+    var inset: CGFloat = 0
     var isEnabled: Bool = true
     var tooltip: String? = nil
     var hoverAlpha: CGFloat = 0.08
@@ -18,6 +19,7 @@ struct FirstClickHitButton: NSViewRepresentable {
 
     func updateNSView(_ nsView: FirstClickNSView, context: Context) {
         nsView.cornerRadius = cornerRadius
+        nsView.highlightInset = inset
         nsView.isControlEnabled = isEnabled
         nsView.hoverAlpha = hoverAlpha
         nsView.toolTip = tooltip
@@ -28,10 +30,12 @@ struct FirstClickHitButton: NSViewRepresentable {
 
 final class FirstClickNSView: NSView {
     var cornerRadius: CGFloat = 8
+    var highlightInset: CGFloat = 0
     var isControlEnabled: Bool = true
     var hoverAlpha: CGFloat = 0.08
     var onTap: (() -> Void)?
 
+    private let highlightLayer = CALayer()
     private var trackingArea: NSTrackingArea?
     private var isHovered = false
     private var isPressed = false
@@ -42,10 +46,19 @@ final class FirstClickNSView: NSView {
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
-        layer?.cornerCurve = .continuous
+        highlightLayer.cornerCurve = .continuous
+        layer?.addSublayer(highlightLayer)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func layout() {
+        super.layout()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        highlightLayer.frame = bounds.insetBy(dx: highlightInset, dy: highlightInset)
+        CATransaction.commit()
+    }
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
@@ -88,7 +101,8 @@ final class FirstClickNSView: NSView {
         isPressed = false
         let loc = convert(event.locationInWindow, from: nil)
         let inside = bounds.contains(loc)
-        isHovered = inside
+        // 先清掉悬停态再触发回调，避免切换菜单或视图复用时把旧悬停带到新行上
+        isHovered = false
         refreshLayer()
         if wasPressed && inside && isControlEnabled {
             onTap?()
@@ -96,33 +110,37 @@ final class FirstClickNSView: NSView {
     }
 
     func refreshLayer() {
-        layer?.cornerRadius = cornerRadius
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        highlightLayer.frame = bounds.insetBy(dx: highlightInset, dy: highlightInset)
+        highlightLayer.cornerRadius = cornerRadius
         effectiveAppearance.performAsCurrentDrawingAppearance {
             if !isControlEnabled {
-                layer?.backgroundColor = NSColor.clear.cgColor
+                highlightLayer.backgroundColor = NSColor.clear.cgColor
             } else if isPressed {
-                layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(hoverAlpha * 1.7).cgColor
+                highlightLayer.backgroundColor = NSColor.labelColor.withAlphaComponent(hoverAlpha * 1.7).cgColor
             } else if isHovered {
-                layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(hoverAlpha).cgColor
+                highlightLayer.backgroundColor = NSColor.labelColor.withAlphaComponent(hoverAlpha).cgColor
             } else {
-                layer?.backgroundColor = NSColor.clear.cgColor
+                highlightLayer.backgroundColor = NSColor.clear.cgColor
             }
         }
+        CATransaction.commit()
     }
 }
 
-// MARK: - Pure Untinted Liquid Glass Menu Surface & Row (100% Unified Material)
+// MARK: - Pure Untinted Liquid Glass Menu Surface & Row
 
 struct FloatingMenuCard<Content: View>: View {
     let width: CGFloat
     @ViewBuilder let content: Content
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: RemoteLayout.cardCornerRadius, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: RemoteLayout.menuCornerRadius, style: .continuous)
         VStack(alignment: .leading, spacing: 2) {
             content
         }
-        .padding(8)
+        .padding(6)
         .frame(width: width)
         .glassEffect(.regular, in: shape)
     }
@@ -137,18 +155,18 @@ struct FloatingMenuRow: View {
     let action: () -> Void
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 7) {
             if let systemImage {
                 Image(systemName: systemImage)
-                    .font(.system(size: 11.5, weight: .medium))
+                    .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(isDestructive ? Color.red : (isSelected ? Color.primary : Color.secondary))
-                    .frame(width: 15)
+                    .frame(width: 14)
             } else {
                 Image(systemName: "checkmark")
-                    .font(.system(size: 10.5, weight: .semibold))
+                    .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(Color.primary)
                     .opacity(isSelected ? 1.0 : 0.0)
-                    .frame(width: 15)
+                    .frame(width: 14)
             }
 
             Text(title)
@@ -160,11 +178,11 @@ struct FloatingMenuRow: View {
 
             if hasSubmenu {
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(.system(size: 9.5, weight: .semibold))
                     .foregroundStyle(.tertiary)
             }
         }
-        .padding(.horizontal, 9)
+        .padding(.horizontal, 8)
         .frame(height: 28)
         .frame(maxWidth: .infinity, alignment: .leading)
         .overlay {
@@ -173,7 +191,7 @@ struct FloatingMenuRow: View {
     }
 }
 
-// MARK: - Single Morphing Liquid Glass Key Editor Card (No Glass-on-Glass Stacking!)
+// MARK: - Seamless Direct-on-Window Liquid Glass Key Editor (No Outer Box Wall, No Duplicate Controls)
 
 struct KeyFocusEditorCard: View {
     let key: RemoteKey
@@ -190,56 +208,47 @@ struct KeyFocusEditorCard: View {
             return nil
         }()
 
-        // One single pure Liquid Glass card that morphs cleanly in-place between [单按/双击] and [选项列表]
         Group {
             if let slot = activeSlot {
-                actionPickerContent(slot: slot, binding: binding)
+                actionPickerMenu(slot: slot, binding: binding)
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
             } else {
-                slotsOverviewContent(model: model, binding: binding)
+                slotsEditor(model: model, binding: binding)
+                    .transition(.opacity.combined(with: .scale(scale: 0.98)))
             }
         }
         .frame(width: RemoteLayout.focusEditorWidth)
-        .glassEffect(.regular, in: .rect(cornerRadius: RemoteLayout.cardCornerRadius, style: .continuous))
         .onDisappear {
             controller.cancelShortcutRecording()
         }
     }
 
-    // MARK: - Default Two-Slot View (Single + Double)
+    // MARK: - Pure Two-Slot Controls Floating Directly on Unified Window Glass
 
-    private func slotsOverviewContent(model: AppModel, binding: KeyBinding) -> some View {
+    private func slotsEditor(model: AppModel, binding: KeyBinding) -> some View {
         let isRecordingSingle = (model.recorderTarget == RecorderTarget(key: key, slot: .single))
         let isRecordingDouble = (model.recorderTarget == RecorderTarget(key: key, slot: .double))
         let isRecordingAny = model.isRecordingShortcut
 
-        return GlassEffectContainer(spacing: 6) {
-            VStack(alignment: .leading, spacing: 14) {
+        return GlassEffectContainer(spacing: 14) {
+            VStack(alignment: .leading, spacing: 16) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("单按")
                         .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(.secondary)
+                        .padding(.leading, 4)
 
                     if isRecordingSingle {
                         ShortcutRecorderInlineView {
                             controller.cancelShortcutRecording()
                         }
                     } else {
-                        HStack(spacing: 6) {
-                            pickerBox(
-                                title: binding.single.displayTitle(isDoubleSlot: false),
-                                isEmpty: binding.single == .none,
-                                isEnabled: !isRecordingAny
-                            ) {
-                                controller.toggleActionDropdown(for: key, slot: .single)
-                            }
-
-                            quickRecordButton(
-                                disabled: isRecordingAny,
-                                tooltip: "录制快捷键"
-                            ) {
-                                controller.ui.closeDropdown()
-                                controller.startShortcutRecording(for: key, slot: .single)
-                            }
+                        pickerPill(
+                            title: binding.single.displayTitle(isDoubleSlot: false),
+                            isEmpty: binding.single == .none,
+                            isEnabled: !isRecordingAny
+                        ) {
+                            controller.toggleActionDropdown(for: key, slot: .single)
                         }
                     }
                 }
@@ -248,57 +257,47 @@ struct KeyFocusEditorCard: View {
                     Text("双击")
                         .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(.secondary)
+                        .padding(.leading, 4)
 
                     if isRecordingDouble {
                         ShortcutRecorderInlineView {
                             controller.cancelShortcutRecording()
                         }
                     } else {
-                        HStack(spacing: 6) {
-                            pickerBox(
-                                title: binding.double.displayTitle(isDoubleSlot: true),
-                                isEmpty: binding.double == .none,
-                                isEnabled: !binding.isFn && !isRecordingAny
-                            ) {
-                                controller.toggleActionDropdown(for: key, slot: .double)
-                            }
-
-                            quickRecordButton(
-                                disabled: binding.isFn || isRecordingAny,
-                                tooltip: "录制快捷键"
-                            ) {
-                                controller.ui.closeDropdown()
-                                controller.startShortcutRecording(for: key, slot: .double)
-                            }
+                        pickerPill(
+                            title: binding.double.displayTitle(isDoubleSlot: true),
+                            isEmpty: binding.double == .none,
+                            isEnabled: !binding.isFn && !isRecordingAny
+                        ) {
+                            controller.toggleActionDropdown(for: key, slot: .double)
                         }
                     }
                 }
             }
-            .padding(16)
         }
     }
 
-    // MARK: - In-Place Morphed Liquid Glass Action Picker
+    // MARK: - Compact Pure Liquid Glass Action Menu (Isolated Row IDs = Zero False Hover)
 
-    private func actionPickerContent(slot: BindingSlot, binding: KeyBinding) -> some View {
+    private func actionPickerMenu(slot: BindingSlot, binding: KeyBinding) -> some View {
         let current = (slot == .single) ? binding.single : binding.double
         let allowFn = (slot == .single)
         let submenu = controller.ui.activeSubmenu
         let headerTitle = submenu?.title ?? (slot == .single ? "单按" : "双击")
+        let scopeID = submenu.map { "sub-\($0.title)" } ?? "root-\(slot == .single ? "s" : "d")"
 
-        return VStack(alignment: .leading, spacing: 2) {
-            // Compact back header inside the same glass card
+        return FloatingMenuCard(width: RemoteLayout.focusEditorWidth) {
             HStack(spacing: 6) {
                 Image(systemName: "chevron.left")
-                    .font(.system(size: 10.5, weight: .semibold))
+                    .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(.secondary)
                 Text(headerTitle)
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(.primary)
                 Spacer()
             }
-            .padding(.horizontal, 9)
-            .frame(height: 28)
+            .padding(.horizontal, 8)
+            .frame(height: 26)
             .overlay {
                 FirstClickHitButton(cornerRadius: 8, hoverAlpha: 0.07) {
                     if submenu != nil {
@@ -308,9 +307,10 @@ struct KeyFocusEditorCard: View {
                     }
                 }
             }
+            .id("\(scopeID)-header")
 
             Divider()
-                .opacity(0.16)
+                .opacity(0.15)
                 .padding(.vertical, 2)
 
             if let submenu {
@@ -321,6 +321,7 @@ struct KeyFocusEditorCard: View {
                         FloatingMenuRow(title: mode.displayName, isSelected: current == act) {
                             selectAction(act, slot: slot)
                         }
+                        .id("\(scopeID)-\(mode.rawValue)")
                     }
                 case .system:
                     ForEach(SystemAction.allCases, id: \.self) { sys in
@@ -328,6 +329,7 @@ struct KeyFocusEditorCard: View {
                         FloatingMenuRow(title: sys.displayName, isSelected: current == act) {
                             selectAction(act, slot: slot)
                         }
+                        .id("\(scopeID)-\(sys.rawValue)")
                     }
                 case .media:
                     ForEach(MediaAction.allCases, id: \.self) { media in
@@ -335,6 +337,7 @@ struct KeyFocusEditorCard: View {
                         FloatingMenuRow(title: media.displayName, isSelected: current == act) {
                             selectAction(act, slot: slot)
                         }
+                        .id("\(scopeID)-\(media.rawValue)")
                     }
                 }
             } else {
@@ -342,39 +345,45 @@ struct KeyFocusEditorCard: View {
                     controller.ui.closeDropdown()
                     controller.startShortcutRecording(for: key, slot: slot)
                 }
+                .id("\(scopeID)-record")
 
                 if allowFn {
-                    FloatingMenuRow(title: "Fn（按住说话）", isSelected: current == .fn) {
+                    FloatingMenuRow(title: "Fn", isSelected: current == .fn) {
                         selectAction(.fn, slot: slot)
                     }
+                    .id("\(scopeID)-fn")
                 }
 
                 Divider()
-                    .opacity(0.16)
+                    .opacity(0.15)
                     .padding(.vertical, 2)
 
                 FloatingMenuRow(title: "右键", isSelected: isRightClick(current), hasSubmenu: true) {
                     controller.ui.activeSubmenu = .rightClick
                 }
+                .id("\(scopeID)-rightClick")
 
                 FloatingMenuRow(title: "系统", isSelected: isSystem(current), hasSubmenu: true) {
                     controller.ui.activeSubmenu = .system
                 }
+                .id("\(scopeID)-system")
 
                 FloatingMenuRow(title: "媒体", isSelected: isMedia(current), hasSubmenu: true) {
                     controller.ui.activeSubmenu = .media
                 }
+                .id("\(scopeID)-media")
 
                 Divider()
-                    .opacity(0.16)
+                    .opacity(0.15)
                     .padding(.vertical, 2)
 
                 FloatingMenuRow(title: "不做任何事", isSelected: current == .none) {
                     selectAction(.none, slot: slot)
                 }
+                .id("\(scopeID)-none")
             }
         }
-        .padding(8)
+        .id(scopeID)
     }
 
     private func selectAction(_ action: KeyAction, slot: BindingSlot) {
@@ -397,9 +406,7 @@ struct KeyFocusEditorCard: View {
         return false
     }
 
-    // MARK: - Clear Liquid Glass Controls
-
-    private func pickerBox(
+    private func pickerPill(
         title: String,
         isEmpty: Bool,
         isEnabled: Bool,
@@ -416,29 +423,13 @@ struct KeyFocusEditorCard: View {
                 .font(.system(size: 9.5, weight: .semibold))
                 .foregroundStyle(.secondary)
         }
-        .padding(.horizontal, 10)
+        .padding(.horizontal, 12)
         .frame(maxWidth: .infinity)
-        .frame(height: 32)
-        .glassEffect(.clear, in: .rect(cornerRadius: 10, style: .continuous))
+        .frame(height: 34)
+        .glassEffect(.regular, in: .rect(cornerRadius: 11, style: .continuous))
         .overlay {
-            FirstClickHitButton(cornerRadius: 10, isEnabled: isEnabled, hoverAlpha: 0.06, action: action)
+            FirstClickHitButton(cornerRadius: 11, isEnabled: isEnabled, hoverAlpha: 0.07, action: action)
         }
         .opacity(isEnabled ? 1.0 : 0.42)
-    }
-
-    private func quickRecordButton(
-        disabled: Bool,
-        tooltip: String,
-        action: @escaping () -> Void
-    ) -> some View {
-        Image(systemName: "keyboard")
-            .font(.system(size: 12, weight: .medium))
-            .foregroundStyle(disabled ? Color.secondary.opacity(0.45) : Color.primary.opacity(0.80))
-            .frame(width: 32, height: 32)
-            .glassEffect(.clear, in: .rect(cornerRadius: 10, style: .continuous))
-            .overlay {
-                FirstClickHitButton(cornerRadius: 10, isEnabled: !disabled, tooltip: tooltip, hoverAlpha: 0.07, action: action)
-            }
-            .opacity(disabled ? 0.42 : 1.0)
     }
 }
