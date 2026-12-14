@@ -251,6 +251,9 @@ final class AppController: NSObject, NSWindowDelegate {
             defer: false
         )
         window.contentViewController = hosting
+        // setting contentViewController resets window size to hosting.view's initial 0x0 frame;
+        // explicitly restore exact fixed size afterwards
+        window.setContentSize(NSSize(width: RemoteLayout.panelWidth, height: RemoteLayout.panelHeight))
         window.title = "MIC"
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
@@ -296,9 +299,13 @@ final class AppController: NSObject, NSWindowDelegate {
 
     /// 窗口尺寸固定为 RemoteLayout.panelWidth × panelHeight，绝不因切换状态抖动
     func syncWindowHeight(animated: Bool = false) {
-        if let window = mainWindow {
-            alignHeaderToTrafficLights(in: window)
+        guard let window = mainWindow else { return }
+        let target = NSSize(width: RemoteLayout.panelWidth, height: RemoteLayout.panelHeight)
+        if abs(window.contentRect(forFrameRect: window.frame).width - target.width) > 1
+            || abs(window.contentRect(forFrameRect: window.frame).height - target.height) > 1 {
+            window.setContentSize(target)
         }
+        alignHeaderToTrafficLights(in: window)
     }
 
     func windowWillClose(_ notification: Notification) {
