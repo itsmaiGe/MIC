@@ -10,7 +10,11 @@ INSTALL_DIR="$HOME/Applications"
 INSTALL_APP="$INSTALL_DIR/MIC.app"
 STAGING_INSTALL="$INSTALL_DIR/.MIC.app.new.$$"
 
-mkdir -p "$STAGE_APP/Contents/MacOS"
+mkdir -p "$STAGE_APP/Contents/MacOS" "$STAGE_APP/Contents/Resources"
+
+if [[ -f "$SCRIPT_DIR/Resources/AppIcon.icns" ]]; then
+    cp "$SCRIPT_DIR/Resources/AppIcon.icns" "$STAGE_APP/Contents/Resources/AppIcon.icns"
+fi
 
 cat <<'PLIST' > "$STAGE_APP/Contents/Info.plist"
 <?xml version="1.0" encoding="UTF-8"?>
@@ -23,6 +27,8 @@ cat <<'PLIST' > "$STAGE_APP/Contents/Info.plist"
     <string>MIC</string>
     <key>CFBundleExecutable</key>
     <string>MIC</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>CFBundleIdentifier</key>
     <string>com.local.MIC</string>
     <key>CFBundleInfoDictionaryVersion</key>
@@ -87,7 +93,13 @@ fi
 
 rm -rf "$INSTALL_APP"
 mv "$STAGING_INSTALL" "$INSTALL_APP"
+touch "$INSTALL_APP"
 codesign --verify --strict "$INSTALL_APP"
+
+LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+if [[ -x "$LSREGISTER" ]]; then
+    "$LSREGISTER" -f "$INSTALL_APP" >/dev/null 2>&1 || true
+fi
 
 # 清理旧版遗留固定临时目录（若有），避免系统中存在重复 Bundle ID 副本
 rm -rf /tmp/mic-build

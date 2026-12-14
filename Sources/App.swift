@@ -699,8 +699,12 @@ final class AppController: NSObject, NSWindowDelegate {
         default:
             model.inputMonitoringState = .unknown
         }
-        model.hasPostEventAccess = CGPreflightPostEventAccess()
-        model.hasAccessibility = AXIsProcessTrusted()
+        let axTrusted = AXIsProcessTrusted()
+        let postPreflight = CGPreflightPostEventAccess()
+        model.hasAccessibility = axTrusted
+        // CGPreflightPostEventAccess() 在同一进程内会缓存旧的 false 结果；
+        // kTCCServicePostEvent 由父服务 kTCCServiceAccessibility 组合授权，AXIsProcessTrusted() 每次实时查询 tccd
+        model.hasPostEventAccess = axTrusted || postPreflight
         model.bluetoothAuth = CBManager.authorization
     }
 
@@ -728,6 +732,10 @@ final class AppController: NSObject, NSWindowDelegate {
 final class AppLifecycleDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
+        if let iconURL = Bundle.main.url(forResource: "AppIcon", withExtension: "icns"),
+           let iconImage = NSImage(contentsOf: iconURL) {
+            NSApp.applicationIconImage = iconImage
+        }
         AppController.shared.startIfNeeded()
     }
 
