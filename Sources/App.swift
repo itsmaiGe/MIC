@@ -2,6 +2,7 @@ import SwiftUI
 import AppKit
 import ApplicationServices
 import CoreBluetooth
+import Darwin
 import IOKit.hid
 import ServiceManagement
 
@@ -23,6 +24,8 @@ final class AppController {
 
     private var workspaceObservers: [NSObjectProtocol] = []
     private var appObservers: [NSObjectProtocol] = []
+    private var remoteMicExitSources: [pid_t: DispatchSourceProcess] = [:]
+    private var quitFallbackWorkItem: DispatchWorkItem?
     private var takeoverWorkItem: DispatchWorkItem?
     private var didStart = false
 
@@ -68,6 +71,9 @@ final class AppController {
     func shutdown() {
         takeoverWorkItem?.cancel()
         takeoverWorkItem = nil
+        quitFallbackWorkItem?.cancel()
+        quitFallbackWorkItem = nil
+        clearRemoteMicExitSources()
         recorder.stop()
         gesture.cancelAll()
         configStore.stopWatching()
@@ -173,16 +179,54 @@ final class AppController {
     }
 
     func quitRemoteMicAndTakeOver() {
-        let apps = NSWorkspace.shared.runningApplications.filter {
-            $0.bundleIdentifier == AppController.remoteMicBundleID
+        let apps = runningRemoteMicApps()
+        guard !apps.isEmpty else {
+            scheduleTakeoverAfterRemoteMicExit()
+            return
         }
+
+        model.statusNote = "正在退出无线麦…"
+        watchRemoteMicExit(for: apps)
+
         for app in apps {
-            // 温和请求退出，不强杀
-            _ = app.terminate()
+            let pid = app.processIdentifier
+            let accepted = app.terminate()
+            // SayAll 为 LSUIElement 应用，NSRunningApplication.terminate() 发送的退出事件
+            // 在部分状态下会被忽略；SayAll 自身监听了 SIGTERM 并转为正常的 NSApp.terminate(nil)。
+            if !accepted, pid > 0 {
+                _ = Darwin.kill(pid, SIGTERM)
+            }
         }
+
+        quitFallbackWorkItem?.cancel()
+        let fallback = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            let remaining = self.runningRemoteMicApps()
+            guard !remaining.isEmpty else {
+                self.scheduleTakeoverAfterRemoteMicExit()
+                return
+            }
+            for app in remaining where app.processIdentifier > 0 {
+                _ = Darwin.kill(app.processIdentifier, SIGTERM)
+            }
+
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
+                guard let self else { return }
+                if self.runningRemoteMicApps().isEmpty {
+                    if self.model.isRemoteMicRunning {
+                        self.scheduleTakeoverAfterRemoteMicExit()
+                    }
+                } else {
+                    self.model.statusNote = "未能自动退出无线麦，请从菜单栏手动退出无线麦。"
+                }
+            }
+        }
+        quitFallbackWorkItem = fallback
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: fallback)
     }
 
     func onMenuOrWindowOpened() {
+        refreshRemoteMicStatus()
         refreshPermissionsAndSync()
         refreshLaunchAtLoginState()
         battery.refreshIfStale()
@@ -279,14 +323,61 @@ final class AppController {
 
     // MARK: - RemoteMic Coexistence
 
+    private func runningRemoteMicApps() -> [NSRunningApplication] {
+        NSRunningApplication.runningApplications(withBundleIdentifier: AppController.remoteMicBundleID)
+            .filter { !$0.isTerminated && $0.processIdentifier > 0 && Darwin.kill($0.processIdentifier, 0) == 0 }
+    }
+
     private func isRemoteMicProcessRunning() -> Bool {
-        NSWorkspace.shared.runningApplications.contains {
-            $0.bundleIdentifier == AppController.remoteMicBundleID
+        !runningRemoteMicApps().isEmpty
+    }
+
+    private func clearRemoteMicExitSources() {
+        for source in remoteMicExitSources.values {
+            source.cancel()
+        }
+        remoteMicExitSources.removeAll()
+    }
+
+    private func watchRemoteMicExit(for apps: [NSRunningApplication]) {
+        for app in apps {
+            let pid = app.processIdentifier
+            guard pid > 0, remoteMicExitSources[pid] == nil else { continue }
+            let source = DispatchSource.makeProcessSource(
+                identifier: pid,
+                eventMask: .exit,
+                queue: .main
+            )
+            source.setEventHandler { [weak self] in
+                guard let self else { return }
+                self.remoteMicExitSources[pid]?.cancel()
+                self.remoteMicExitSources.removeValue(forKey: pid)
+                self.scheduleTakeoverAfterRemoteMicExit()
+            }
+            remoteMicExitSources[pid] = source
+            source.resume()
+        }
+    }
+
+    private func refreshRemoteMicStatus() {
+        let apps = runningRemoteMicApps()
+        if !apps.isEmpty {
+            if !model.isRemoteMicRunning {
+                enterStandbyForRemoteMic()
+            } else {
+                watchRemoteMicExit(for: apps)
+            }
+        } else if model.isRemoteMicRunning {
+            scheduleTakeoverAfterRemoteMicExit()
         }
     }
 
     private func setupRemoteMicWatcher() {
-        model.isRemoteMicRunning = isRemoteMicProcessRunning()
+        let apps = runningRemoteMicApps()
+        model.isRemoteMicRunning = !apps.isEmpty
+        if !apps.isEmpty {
+            watchRemoteMicExit(for: apps)
+        }
 
         let wsnc = NSWorkspace.shared.notificationCenter
         let launchObs = wsnc.addObserver(
@@ -317,13 +408,19 @@ final class AppController {
     private func enterStandbyForRemoteMic() {
         takeoverWorkItem?.cancel()
         takeoverWorkItem = nil
+        quitFallbackWorkItem?.cancel()
+        quitFallbackWorkItem = nil
         model.isTakeoverPending = false
         model.isRemoteMicRunning = true
         gesture.cancelAll()
+        watchRemoteMicExit(for: runningRemoteMicApps())
     }
 
     private func scheduleTakeoverAfterRemoteMicExit() {
         guard !isRemoteMicProcessRunning() else { return }
+        quitFallbackWorkItem?.cancel()
+        quitFallbackWorkItem = nil
+        clearRemoteMicExitSources()
         model.isRemoteMicRunning = false
         model.isTakeoverPending = true
         takeoverWorkItem?.cancel()
@@ -332,11 +429,11 @@ final class AppController {
             guard let self else { return }
             self.takeoverWorkItem = nil
             if self.isRemoteMicProcessRunning() {
-                self.model.isRemoteMicRunning = true
-                self.model.isTakeoverPending = false
+                self.enterStandbyForRemoteMic()
                 return
             }
             self.model.isTakeoverPending = false
+            self.model.statusNote = nil
             self.refreshPermissions()
             self.syncKeyMappingIfNeeded()
         }
@@ -353,6 +450,7 @@ final class AppController {
             object: nil,
             queue: .main
         ) { [weak self] _ in
+            self?.refreshRemoteMicStatus()
             self?.refreshPermissionsAndSync()
             self?.refreshLaunchAtLoginState()
         }
