@@ -8,7 +8,7 @@ struct SettingsView: View {
         let model = controller.model
         let ui = controller.ui
 
-        VStack(spacing: 10) {
+        VStack(spacing: 12) {
             headerBar(model: model, ui: ui)
 
             if ui.showResetAllConfirmation {
@@ -23,7 +23,7 @@ struct SettingsView: View {
                 errorBar(message: err, model: model)
             }
 
-            // Main visual stage (never overlapped by banners or editor)
+            // Main visual stage (centered remote + 6 floating Liquid Glass cards)
             ZStack(alignment: .topLeading) {
                 connectorLayer(model: model, ui: ui)
                     .allowsHitTesting(false)
@@ -52,7 +52,7 @@ struct SettingsView: View {
             }
         }
         .padding(.top, ui.headerTopPadding)
-        .padding(.bottom, 14)
+        .padding(.bottom, 16)
         .frame(width: RemoteLayout.panelWidth)
         .onAppear {
             controller.onMenuOrWindowOpened()
@@ -62,105 +62,94 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: - Traffic-Light-Aligned Header Bar
+    // MARK: - Minimal Floating Liquid Glass Header (Aligned to Unified Titlebar y = 26pt)
 
     private func headerBar(model: AppModel, ui: UIState) -> some View {
-        HStack(spacing: 0) {
-            // Dynamically positioned right after macOS green zoom button (+15pt)
-            Spacer()
-                .frame(width: ui.headerLeadingInset)
+        ZStack {
+            // Center: sleek Liquid Glass status capsule — dot + battery only (zero redundant text)
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(statusDotColor(model: model))
+                    .frame(width: 7, height: 7)
+                    .help(model.connectionSummary)
 
-            HStack(spacing: 12) {
-                Text("MIC")
-                    .font(.system(size: 13.5, weight: .semibold))
-                    .foregroundStyle(.primary)
-                    .fixedSize()
-
-                HStack(spacing: 10) {
-                    HStack(spacing: 6) {
-                        Circle()
-                            .fill(statusDotColor(model: model))
-                            .frame(width: 6, height: 6)
-                        Text(model.connectionSummary)
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(.primary)
-                            .fixedSize()
-                    }
-
-                    HStack(spacing: 4) {
-                        Image(systemName: model.batterySymbolName)
-                            .font(.system(size: 12.5))
-                        Text(model.batteryText)
-                            .font(.system(size: 12, weight: .medium).monospacedDigit())
-                            .fixedSize()
-                    }
-                    .foregroundStyle(model.isLowBattery ? Color.red : Color.secondary)
+                HStack(spacing: 4) {
+                    Image(systemName: model.batterySymbolName)
+                        .font(.system(size: 13))
+                    Text(model.batteryText)
+                        .font(.system(size: 12, weight: .medium).monospacedDigit())
+                        .fixedSize()
                 }
+                .foregroundStyle(model.isLowBattery ? Color.red : Color.primary.opacity(0.85))
             }
+            .padding(.horizontal, 12)
+            .frame(height: RemoteLayout.headerHeight)
+            .glassEffect(.regular, in: .capsule)
+            .help(model.menuStatusLine)
 
-            Spacer()
+            // Right: inset floating Liquid Glass control pill (matches left 19pt traffic-light margin)
+            HStack {
+                Spacer()
+                GlassEffectContainer(spacing: 0) {
+                    HStack(spacing: 0) {
+                        Button {
+                            controller.togglePause()
+                        } label: {
+                            Image(systemName: model.isPaused ? "play.fill" : "pause.fill")
+                                .font(.system(size: 11.5, weight: .medium))
+                                .foregroundStyle(model.isPaused ? Color.accentColor : Color.primary)
+                                .frame(width: 32, height: RemoteLayout.headerHeight)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help(model.isPaused ? "恢复映射" : "暂停映射")
 
-            // Action-tier Liquid Glass controls (28x28, 8pt concentric corner radius)
-            GlassEffectContainer(spacing: 6) {
-                HStack(spacing: 6) {
-                    Button {
-                        controller.togglePause()
-                    } label: {
-                        Image(systemName: model.isPaused ? "play.fill" : "pause.fill")
-                            .font(.system(size: 11.5, weight: .medium))
-                            .foregroundStyle(model.isPaused ? Color.accentColor : Color.primary)
-                            .frame(width: 28, height: 28)
-                    }
-                    .buttonStyle(.plain)
-                    .glassEffect(
-                        model.isPaused ? .regular.tint(.accentColor.opacity(0.20)) : .regular,
-                        in: .rect(cornerRadius: RemoteLayout.controlCornerRadius, style: .continuous)
-                    )
-                    .help(model.isPaused ? "恢复映射" : "暂停映射")
+                        Rectangle()
+                            .fill(Color.primary.opacity(0.12))
+                            .frame(width: 0.5, height: 14)
 
-                    Menu {
-                        Toggle(
-                            launchAtLoginLabel(status: model.launchAtLoginStatus),
-                            isOn: Binding(
-                                get: { model.launchAtLogin },
-                                set: { controller.setLaunchAtLogin($0) }
+                        Menu {
+                            Toggle(
+                                launchAtLoginLabel(status: model.launchAtLoginStatus),
+                                isOn: Binding(
+                                    get: { model.launchAtLogin },
+                                    set: { controller.setLaunchAtLogin($0) }
+                                )
                             )
-                        )
 
-                        Divider()
+                            Divider()
 
-                        Button("恢复全部默认…") {
-                            controller.closeEditor()
-                            ui.showResetAllConfirmation = true
-                            controller.syncWindowHeight()
+                            Button("恢复全部默认…") {
+                                controller.closeEditor()
+                                ui.showResetAllConfirmation = true
+                                controller.syncWindowHeight()
+                            }
+
+                            Button("在访达中显示配置文件") {
+                                controller.revealConfigFile()
+                            }
+
+                            Divider()
+
+                            Button("退出 MIC") {
+                                controller.quitApp()
+                            }
+                        } label: {
+                            Image(systemName: "ellipsis")
+                                .font(.system(size: 12.5, weight: .medium))
+                                .foregroundStyle(.primary)
+                                .frame(width: 32, height: RemoteLayout.headerHeight)
+                                .contentShape(Rectangle())
                         }
-
-                        Button("在访达中显示配置文件") {
-                            controller.revealConfigFile()
-                        }
-
-                        Divider()
-
-                        Button("退出 MIC") {
-                            controller.quitApp()
-                        }
-                    } label: {
-                        Image(systemName: "ellipsis")
-                            .font(.system(size: 12.5, weight: .medium))
-                            .foregroundStyle(.primary)
-                            .frame(width: 28, height: 28)
+                        .menuStyle(.borderlessButton)
+                        .menuIndicator(.hidden)
+                        .frame(width: 32, height: RemoteLayout.headerHeight)
+                        .help("更多选项")
                     }
-                    .menuStyle(.borderlessButton)
-                    .menuIndicator(.hidden)
-                    .frame(width: 28, height: 28)
-                    .glassEffect(
-                        .regular,
-                        in: .rect(cornerRadius: RemoteLayout.controlCornerRadius, style: .continuous)
-                    )
-                    .help("更多选项")
+                    .glassEffect(.regular.interactive(), in: .capsule)
                 }
+                .padding(.trailing, RemoteLayout.horizontalMargin)
             }
-            .padding(.trailing, RemoteLayout.horizontalMargin)
         }
         .frame(width: RemoteLayout.panelWidth, height: RemoteLayout.headerHeight)
     }
@@ -179,14 +168,14 @@ struct SettingsView: View {
         return .green
     }
 
-    // MARK: - Non-Overlapping Banners
+    // MARK: - Non-Overlapping Glass Notice Bars
 
     private func resetConfirmationBar(ui: UIState) -> some View {
         HStack(spacing: 10) {
             Image(systemName: "arrow.counterclockwise")
                 .font(.caption)
                 .foregroundStyle(.orange)
-            Text("确定将全部 13 颗按键恢复为默认映射？")
+            Text("确定恢复全部 13 颗按键为默认映射？")
                 .font(.caption)
                 .foregroundStyle(.primary)
             Spacer()
@@ -208,19 +197,12 @@ struct SettingsView: View {
             .foregroundStyle(.white)
             .padding(.horizontal, 10)
             .padding(.vertical, 4)
-            .background(Color.red.opacity(0.85), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .background(Color.red.opacity(0.85), in: Capsule())
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 14)
         .padding(.vertical, 7)
         .frame(width: RemoteLayout.panelWidth - RemoteLayout.horizontalMargin * 2)
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color.orange.opacity(0.12))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .strokeBorder(Color.orange.opacity(0.25), lineWidth: 0.5)
-                )
-        )
+        .glassEffect(.regular.tint(.orange.opacity(0.24)), in: .capsule)
     }
 
     private func permissionBar(model: AppModel) -> some View {
@@ -228,7 +210,7 @@ struct SettingsView: View {
             Image(systemName: "exclamationmark.triangle.fill")
                 .font(.caption)
                 .foregroundStyle(.orange)
-            Text("缺少权限：\(model.missingPermissions.joined(separator: "、"))")
+            Text("缺少：\(model.missingPermissions.joined(separator: "、"))")
                 .font(.caption)
                 .foregroundStyle(.primary)
                 .lineLimit(1)
@@ -236,27 +218,20 @@ struct SettingsView: View {
             Spacer(minLength: 6)
 
             if !model.hasInputMonitoring {
-                compactBarButton("输入监控") { controller.openInputMonitoringSettings() }
+                compactPillButton("输入监控") { controller.openInputMonitoringSettings() }
             }
             if !model.hasPostEventAccess {
-                compactBarButton("设备控制/辅助功能") { controller.openAccessibilitySettings() }
+                compactPillButton("设备控制") { controller.openAccessibilitySettings() }
             }
             if model.needsBluetoothPermissionBanner {
-                compactBarButton("蓝牙") { controller.openBluetoothSettings() }
+                compactPillButton("蓝牙") { controller.openBluetoothSettings() }
             }
-            compactBarButton("刷新") { controller.refreshPermissionsAndSync() }
+            compactPillButton("刷新") { controller.refreshPermissionsAndSync() }
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 14)
         .padding(.vertical, 7)
         .frame(width: RemoteLayout.panelWidth - RemoteLayout.horizontalMargin * 2)
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color.orange.opacity(0.11))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .strokeBorder(Color.orange.opacity(0.24), lineWidth: 0.5)
-                )
-        )
+        .glassEffect(.regular.tint(.orange.opacity(0.24)), in: .capsule)
     }
 
     private func errorBar(message: String, model: AppModel) -> some View {
@@ -271,33 +246,23 @@ struct SettingsView: View {
                 .help(message)
             Spacer(minLength: 6)
             if case .failed = model.mappingState {
-                compactBarButton("重试") { controller.retryMappingSync() }
+                compactPillButton("重试") { controller.retryMappingSync() }
             }
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 14)
         .padding(.vertical, 7)
         .frame(width: RemoteLayout.panelWidth - RemoteLayout.horizontalMargin * 2)
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color.primary.opacity(0.06))
-        )
+        .glassEffect(.regular, in: .capsule)
     }
 
-    private func compactBarButton(_ title: String, action: @escaping () -> Void) -> some View {
+    private func compactPillButton(_ title: String, action: @escaping () -> Void) -> some View {
         Button(title, action: action)
-            .buttonStyle(.plain)
-            .font(.caption.weight(.medium))
-            .foregroundStyle(.primary)
+            .buttonStyle(.glass)
+            .controlSize(.small)
             .fixedSize()
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(Color.primary.opacity(0.09))
-            )
     }
 
-    // MARK: - Active-Only Connector Layer (Starts Outside Chassis)
+    // MARK: - Active-Only Connector Layer
 
     private func activeConnectorKeys(model: AppModel, ui: UIState) -> [(key: RemoteKey, emphasized: Bool)] {
         if !model.pressedKeys.isEmpty {

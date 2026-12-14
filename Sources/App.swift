@@ -239,15 +239,15 @@ final class AppController: NSObject, NSWindowDelegate {
 
         let rootView = AnyView(
             SettingsView(controller: self)
-                .background(.thinMaterial)
+                .background(.ultraThinMaterial)
         )
         let hosting = NSHostingController(rootView: rootView)
-        // 禁用系统安全区自动加高，由本控制器按红绿灯真实中心线精确对齐顶栏
+        // 禁用系统安全区自动加高，由本控制器按统一标题栏红绿灯中心线（y=26pt）精确对齐
         hosting.safeAreaRegions = []
         hosting.sizingOptions = []
 
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: RemoteLayout.panelWidth, height: 438),
+            contentRect: NSRect(x: 0, y: 0, width: RemoteLayout.panelWidth, height: 452),
             styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
@@ -256,6 +256,10 @@ final class AppController: NSObject, NSWindowDelegate {
         window.title = "MIC"
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
+        window.titlebarSeparatorStyle = .none
+        let toolbar = NSToolbar(identifier: "com.local.MIC.UnifiedHeader")
+        window.toolbar = toolbar
+        window.toolbarStyle = .unified
         window.isMovableByWindowBackground = true
         window.isReleasedWhenClosed = false
         window.backgroundColor = .clear
@@ -281,7 +285,7 @@ final class AppController: NSObject, NSWindowDelegate {
         let centerYFromTop: CGFloat = contentView.isFlipped
             ? closeRect.midY
             : (contentView.bounds.height - closeRect.midY)
-        if centerYFromTop > 0 && centerYFromTop < 60 {
+        if centerYFromTop > 0 && centerYFromTop < 70 {
             let topPad = max(0, (centerYFromTop - RemoteLayout.headerHeight / 2).rounded())
             if abs(ui.headerTopPadding - topPad) > 0.25 {
                 ui.headerTopPadding = topPad

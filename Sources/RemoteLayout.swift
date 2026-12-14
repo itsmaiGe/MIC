@@ -14,11 +14,11 @@ struct MappingGroup: Identifiable {
 }
 
 enum RemoteLayout {
-    // Panel & stage metrics (20 + 248 + 32 + 140 + 32 + 248 + 20 = 740)
-    static let panelWidth: CGFloat = 740
+    // Balanced 624pt stage: 20 + 190 + 32 + 140 + 32 + 190 + 20 = 624
+    static let panelWidth: CGFloat = 624
     static let horizontalMargin: CGFloat = 20
-    static let headerHeight: CGFloat = 28
-    static let columnWidth: CGFloat = 248
+    static let headerHeight: CGFloat = 30
+    static let columnWidth: CGFloat = 190
     static let columnGap: CGFloat = 32
     static let remoteWidth: CGFloat = 140
     static let remoteHeight: CGFloat = 368
@@ -26,10 +26,10 @@ enum RemoteLayout {
     static let stageHeight: CGFloat = 384
     static let rowHeight: CGFloat = 42
 
-    // Concentric radii
-    static let cardCornerRadius: CGFloat = 14
-    static let rowHighlightRadius: CGFloat = 10
-    static let controlCornerRadius: CGFloat = 8
+    // Concentric Liquid Glass radii
+    static let windowCornerRadius: CGFloat = 22
+    static let cardCornerRadius: CGFloat = 16
+    static let rowHighlightRadius: CGFloat = 11
 
     static let leftColumnX: CGFloat = horizontalMargin
     static let remoteX: CGFloat = horizontalMargin + columnWidth + columnGap
@@ -130,7 +130,7 @@ enum RemoteLayout {
         return CGPoint(x: edgeX, y: y)
     }
 
-    /// 连接线终点位于对应卡片外缘外侧 3 pt（精确 42 pt 行高无分隔线偏移）
+    /// 连接线终点位于对应卡片外缘外侧 3 pt
     static func rowConnectorEnd(for key: RemoteKey) -> CGPoint {
         let s = side(for: key)
         for group in Self.groups(for: s) {

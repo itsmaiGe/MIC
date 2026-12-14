@@ -18,20 +18,20 @@ struct KeyEditorBar: View {
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(Color.accentColor)
                     .frame(width: 22, height: 22)
-                    .background(Color.accentColor.opacity(0.14), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .background(Color.accentColor.opacity(0.14), in: Circle())
 
-                Text("编辑「\(key.displayName)」")
+                Text(key.displayName)
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(.primary)
                     .fixedSize(horizontal: true, vertical: false)
 
                 if binding.isFn {
-                    Text("Fn 由系统直接处理")
+                    Text("系统直接处理")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 } else if binding.double != .none {
-                    Text("设了双击时，单按会晚约 \(model.config.timing.doubleClickMs)ms")
+                    Text("单按延迟约 \(model.config.timing.doubleClickMs)ms")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -44,23 +44,23 @@ struct KeyEditorBar: View {
                 }
                 .buttonStyle(.plain)
                 .font(.caption)
-                .foregroundStyle(isDefault || isRecordingAny ? Color.secondary.opacity(0.5) : Color.accentColor)
+                .foregroundStyle(isDefault || isRecordingAny ? Color.secondary.opacity(0.45) : Color.accentColor)
                 .disabled(isDefault || isRecordingAny)
 
                 Button {
                     controller.closeEditor()
                 } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(.secondary)
                         .frame(width: 22, height: 22)
-                        .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        .background(Color.primary.opacity(0.07), in: Circle())
                 }
                 .buttonStyle(.plain)
-                .help("关闭编辑")
+                .help("关闭")
             }
 
-            HStack(spacing: 14) {
+            HStack(spacing: 12) {
                 HStack(spacing: 6) {
                     Text("单按")
                         .font(.caption)
@@ -70,7 +70,7 @@ struct KeyEditorBar: View {
                         ShortcutRecorderInlineView {
                             controller.cancelShortcutRecording()
                         }
-                        .frame(width: 196)
+                        .frame(width: 164)
                     } else {
                         actionMenu(
                             current: binding.single,
@@ -83,7 +83,7 @@ struct KeyEditorBar: View {
                                 controller.startShortcutRecording(for: key, slot: .single)
                             }
                         )
-                        .frame(width: 196)
+                        .frame(width: 164)
                         .disabled(isRecordingAny)
                     }
                 }
@@ -97,7 +97,7 @@ struct KeyEditorBar: View {
                         ShortcutRecorderInlineView {
                             controller.cancelShortcutRecording()
                         }
-                        .frame(width: 196)
+                        .frame(width: 164)
                     } else {
                         actionMenu(
                             current: binding.double,
@@ -110,7 +110,7 @@ struct KeyEditorBar: View {
                                 controller.startShortcutRecording(for: key, slot: .double)
                             }
                         )
-                        .frame(width: 196)
+                        .frame(width: 164)
                         .disabled(binding.isFn || isRecordingAny)
                         .opacity(binding.isFn ? 0.45 : 1.0)
                     }
@@ -119,7 +119,7 @@ struct KeyEditorBar: View {
                 Spacer(minLength: 4)
 
                 Toggle(
-                    "长按连发",
+                    "连发",
                     isOn: Binding(
                         get: { binding.repeatOnHold },
                         set: { controller.updateRepeat(for: key, enabled: $0) }

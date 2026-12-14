@@ -526,8 +526,8 @@ final class UIState {
     var editingKey: RemoteKey?
     var showResetAllConfirmation: Bool = false
 
-    // Dynamically aligned against actual NSWindow traffic lights
-    var headerTopPadding: CGFloat = 2
+    // Dynamically aligned against actual NSWindow unified-titlebar traffic lights (y ≈ 26pt)
+    var headerTopPadding: CGFloat = 11
     var headerLeadingInset: CGFloat = 84
 
     func resetTransient() {

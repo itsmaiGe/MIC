@@ -504,10 +504,8 @@ struct RemoteVisualView: View {
                 .overlay(
                     Capsule(style: .continuous)
                         .strokeBorder(
-                            (upPressed || downPressed || upSelected || downSelected)
-                                ? Color.accentColor.opacity(0.85)
-                                : Color.white.opacity(0.22),
-                            lineWidth: (upPressed || downPressed || upSelected || downSelected) ? 1.4 : 0.8
+                            Color.white.opacity(0.22),
+                            lineWidth: 0.8
                         )
                 )
         }

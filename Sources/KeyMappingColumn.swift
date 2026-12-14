@@ -8,18 +8,19 @@ struct KeyMappingColumn: View {
 
     var body: some View {
         let groups = RemoteLayout.groups(for: side)
-        ZStack(alignment: .topLeading) {
-            ForEach(groups) { group in
-                groupCard(group)
-                    .offset(x: 0, y: RemoteLayout.remoteTopY + group.topY)
+        GlassEffectContainer(spacing: 10) {
+            ZStack(alignment: .topLeading) {
+                ForEach(groups) { group in
+                    groupCard(group)
+                        .offset(x: 0, y: RemoteLayout.remoteTopY + group.topY)
+                }
             }
+            .frame(width: RemoteLayout.columnWidth, height: RemoteLayout.stageHeight, alignment: .topLeading)
         }
-        .frame(width: RemoteLayout.columnWidth, height: RemoteLayout.stageHeight, alignment: .topLeading)
     }
 
     private func groupCard(_ group: MappingGroup) -> some View {
-        let shape = RoundedRectangle(cornerRadius: RemoteLayout.cardCornerRadius, style: .continuous)
-        return VStack(spacing: 0) {
+        VStack(spacing: 0) {
             ForEach(Array(group.keys.enumerated()), id: \.element.id) { idx, key in
                 let isLast = (idx == group.keys.count - 1)
                 keyRow(key)
@@ -28,19 +29,13 @@ struct KeyMappingColumn: View {
                             Rectangle()
                                 .fill(Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.08))
                                 .frame(height: 0.5)
-                                .padding(.horizontal, 10)
+                                .padding(.horizontal, 12)
                         }
                     }
             }
         }
         .frame(width: RemoteLayout.columnWidth)
-        .background(
-            shape.fill(Color.primary.opacity(colorScheme == .dark ? 0.065 : 0.045))
-        )
-        .overlay(
-            shape.strokeBorder(Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.09), lineWidth: 0.5)
-        )
-        .clipShape(shape)
+        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: RemoteLayout.cardCornerRadius, style: .continuous))
     }
 
     private func keyRow(_ key: RemoteKey) -> some View {
@@ -61,18 +56,17 @@ struct KeyMappingColumn: View {
         return Button {
             controller.toggleEditing(for: key)
         } label: {
-            HStack(spacing: 8) {
+            HStack(spacing: 10) {
                 if side == .left {
-                    actionBadges(binding: binding, alignTrailing: true)
-                    keyNameLabel(key: key, alignment: .trailing)
+                    // Pure icon + action (zero redundant key name text)
+                    actionContent(binding: binding, alignTrailing: true)
                     keyIcon(key: key, active: isPressed || isSelected)
                 } else {
                     keyIcon(key: key, active: isPressed || isSelected)
-                    keyNameLabel(key: key, alignment: .leading)
-                    actionBadges(binding: binding, alignTrailing: false)
+                    actionContent(binding: binding, alignTrailing: false)
                 }
             }
-            .padding(.horizontal, 10)
+            .padding(.horizontal, 12)
             .frame(width: RemoteLayout.columnWidth, height: RemoteLayout.rowHeight)
             .background(
                 RoundedRectangle(cornerRadius: RemoteLayout.rowHighlightRadius, style: .continuous)
@@ -95,83 +89,63 @@ struct KeyMappingColumn: View {
         .animation(.easeOut(duration: 0.1), value: isHovered)
     }
 
-    private func keyNameLabel(key: RemoteKey, alignment: Alignment) -> some View {
-        Text(key.displayName)
-            .font(.system(size: 12, weight: .medium))
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
-            .frame(width: 42, alignment: alignment)
-    }
-
-    private func actionBadges(binding: KeyBinding, alignTrailing: Bool) -> some View {
-        HStack(spacing: 5) {
+    private func actionContent(binding: KeyBinding, alignTrailing: Bool) -> some View {
+        HStack(spacing: 6) {
             if alignTrailing {
                 Spacer(minLength: 0)
-                secondaryBadge(for: binding)
-                primaryActionBadge(for: binding)
+                secondaryText(for: binding)
+                primaryText(for: binding)
             } else {
-                primaryActionBadge(for: binding)
-                secondaryBadge(for: binding)
+                primaryText(for: binding)
+                secondaryText(for: binding)
                 Spacer(minLength: 0)
             }
         }
         .frame(maxWidth: .infinity)
     }
 
-    private func primaryActionBadge(for binding: KeyBinding) -> some View {
+    private func primaryText(for binding: KeyBinding) -> some View {
         let title = compactPrimaryTitle(for: binding.single)
         let isEmpty = (binding.single == .none)
         return Text(title)
-            .font(.system(size: 12, weight: .medium, design: .rounded))
-            .foregroundStyle(isEmpty ? .secondary : .primary)
+            .font(.system(size: 13, weight: .medium, design: .rounded))
+            .foregroundStyle(isEmpty ? .tertiary : .primary)
             .lineLimit(1)
             .truncationMode(.tail)
             .layoutPriority(2)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 3)
-            .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(Color.primary.opacity(isEmpty ? 0.04 : 0.08))
-            )
     }
 
     @ViewBuilder
-    private func secondaryBadge(for binding: KeyBinding) -> some View {
+    private func secondaryText(for binding: KeyBinding) -> some View {
         if let text = binding.secondarySummary {
             Text(text)
-                .font(.system(size: 10.5, weight: .medium))
+                .font(.system(size: 11, weight: .regular))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .layoutPriority(1)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
-                .background(
-                    RoundedRectangle(cornerRadius: 5, style: .continuous)
-                        .fill(Color.primary.opacity(0.05))
-                )
         }
     }
 
     private func compactPrimaryTitle(for action: KeyAction) -> String {
         switch action {
         case .rightClick(.contextKey): return "菜单键"
-        case .rightClick(.mouseCursor): return "右键 · 鼠标"
-        case .none: return "无"
+        case .rightClick(.mouseCursor): return "鼠标右键"
+        case .none: return "—"
         default: return action.displayTitle()
         }
     }
 
     private func keyIcon(key: RemoteKey, active: Bool) -> some View {
         Image(systemName: RemoteLayout.symbolName(for: key))
-            .font(.system(size: 11.5, weight: .medium))
+            .font(.system(size: 12.5, weight: .medium))
             .foregroundStyle(active ? Color.accentColor : Color.secondary)
-            .frame(width: 18, height: 18)
+            .frame(width: 20, height: 20)
     }
 
     private func rowHighlightColor(pressed: Bool, selected: Bool, hovered: Bool) -> Color {
         if pressed { return Color.accentColor.opacity(0.24) }
-        if selected { return Color.accentColor.opacity(0.15) }
+        if selected { return Color.accentColor.opacity(0.16) }
         if hovered { return Color.primary.opacity(0.06) }
         return .clear
     }
