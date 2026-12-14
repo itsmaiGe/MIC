@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 import QuartzCore
 
 // MARK: - D-Pad Sector Drawing Shape (Pure Artwork Only)
@@ -19,7 +20,7 @@ private struct AnnularSector: Shape {
     }
 }
 
-// MARK: - Unified True-3D Perspective Projection (Single Matrix: Chassis + Icons Deform Together)
+// MARK: - Unified True-3D Perspective Projection (Single Matrix Shared with AppKit Hit Layer)
 
 struct PerspectiveTiltEffect: GeometryEffect {
     var yaw: Double
@@ -37,26 +38,176 @@ struct PerspectiveTiltEffect: GeometryEffect {
     }
 
     func effectValue(size: CGSize) -> ProjectionTransform {
-        guard abs(yaw) > 0.01 || abs(pitch) > 0.01 || abs(roll) > 0.01 else {
-            return ProjectionTransform(.identity)
-        }
-        let ax = size.width * anchor.x
-        let ay = size.height * anchor.y
-
-        var rot = CATransform3DIdentity
-        rot.m34 = -1.0 / 620.0
-        rot = CATransform3DRotate(rot, CGFloat(yaw * .pi / 180.0), 0, 1, 0)
-        rot = CATransform3DRotate(rot, CGFloat(pitch * .pi / 180.0), 1, 0, 0)
-        rot = CATransform3DRotate(rot, CGFloat(roll * .pi / 180.0), 0, 0, 1)
-
-        let toOrigin = CATransform3DMakeTranslation(-ax, -ay, 0)
-        let back = CATransform3DMakeTranslation(ax, ay, 0)
-        let combined = CATransform3DConcat(CATransform3DConcat(toOrigin, rot), back)
-        return ProjectionTransform(combined)
+        let anchorPoint = CGPoint(x: size.width * anchor.x, y: size.height * anchor.y)
+        let m = RemoteLayout.perspectiveTransform(yaw: yaw, pitch: pitch, roll: roll, anchorPoint: anchorPoint)
+        return ProjectionTransform(m)
     }
 }
 
-// MARK: - Sculpted Matte Black Vector RC003 Remote (Monochrome Platinum Spotlight + Rigid 3D Surface)
+// MARK: - Native AppKit Remote Interaction Layer (Exact Inverse-3D Hit Test + performDrag)
+
+struct RemoteInteractionOverlay: NSViewRepresentable {
+    let editingKey: RemoteKey?
+    let reduceMotion: Bool
+    let isEnabled: Bool
+    let suppressHover: Bool
+    let onHoverKey: (RemoteKey?) -> Void
+    let onSelectKey: (RemoteKey) -> Void
+    let onWindowDragged: () -> Void
+
+    func makeNSView(context: Context) -> RemoteInteractionNSView {
+        let view = RemoteInteractionNSView()
+        updateNSView(view, context: context)
+        return view
+    }
+
+    func updateNSView(_ nsView: RemoteInteractionNSView, context: Context) {
+        nsView.editingKey = editingKey
+        nsView.reduceMotion = reduceMotion
+        nsView.isInteractionEnabled = isEnabled
+        nsView.suppressHover = suppressHover
+        nsView.onHoverKey = onHoverKey
+        nsView.onSelectKey = onSelectKey
+        nsView.onWindowDragged = onWindowDragged
+        if !isEnabled {
+            nsView.clearTransientInteraction(asyncNotify: true)
+        } else if suppressHover {
+            nsView.clearHoverOnly(asyncNotify: true)
+        }
+    }
+}
+
+final class RemoteInteractionNSView: NSView {
+    var editingKey: RemoteKey?
+    var reduceMotion: Bool = false
+    var isInteractionEnabled: Bool = true
+    var suppressHover: Bool = false
+    var onHoverKey: ((RemoteKey?) -> Void)?
+    var onSelectKey: ((RemoteKey) -> Void)?
+    var onWindowDragged: (() -> Void)?
+
+    private var trackingArea: NSTrackingArea?
+    private var downEvent: NSEvent?
+    private var downScreenPoint: NSPoint?
+    private var pressedKey: RemoteKey?
+    private var lastHoveredKey: RemoteKey?
+
+    override var isFlipped: Bool { true }
+    override var mouseDownCanMoveWindow: Bool { false }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    func clearTransientInteraction(asyncNotify: Bool = false) {
+        resetPointerState()
+        clearHoverOnly(asyncNotify: asyncNotify)
+    }
+
+    func clearHoverOnly(asyncNotify: Bool = false) {
+        guard lastHoveredKey != nil else { return }
+        lastHoveredKey = nil
+        if asyncNotify {
+            let cb = onHoverKey
+            DispatchQueue.main.async { cb?(nil) }
+        } else {
+            onHoverKey?(nil)
+        }
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard isInteractionEnabled else { return nil }
+        let localInSelf = convert(point, from: superview)
+        guard let remotePt = RemoteLayout.remoteLocalPoint(
+            fromStagePoint: localInSelf,
+            editingKey: editingKey,
+            reduceMotion: reduceMotion
+        ) else {
+            return nil
+        }
+        return RemoteLayout.isInsideRemoteBody(remotePt) ? self : nil
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let existing = trackingArea { removeTrackingArea(existing) }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingArea = area
+    }
+
+    private func remoteKey(for event: NSEvent) -> RemoteKey? {
+        let stagePt = convert(event.locationInWindow, from: nil)
+        guard let remotePt = RemoteLayout.remoteLocalPoint(
+            fromStagePoint: stagePt,
+            editingKey: editingKey,
+            reduceMotion: reduceMotion
+        ), RemoteLayout.isInsideRemoteBody(remotePt) else {
+            return nil
+        }
+        return RemoteLayout.hitKey(at: remotePt)
+    }
+
+    private func updateHover(_ key: RemoteKey?) {
+        let effectiveKey = suppressHover ? nil : key
+        if lastHoveredKey != effectiveKey {
+            lastHoveredKey = effectiveKey
+            onHoverKey?(effectiveKey)
+        }
+    }
+
+    private func resetPointerState() {
+        downEvent = nil
+        downScreenPoint = nil
+        pressedKey = nil
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        guard isInteractionEnabled else {
+            updateHover(nil)
+            return
+        }
+        updateHover(remoteKey(for: event))
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        updateHover(nil)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard isInteractionEnabled else { return }
+        downEvent = event
+        downScreenPoint = NSEvent.mouseLocation
+        pressedKey = remoteKey(for: event)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let down = downEvent, let start = downScreenPoint else { return }
+        let cur = NSEvent.mouseLocation
+        guard hypot(cur.x - start.x, cur.y - start.y) > 5 else { return }
+
+        // 先清状态，再交由 WindowServer 执行原生拖拽（期间系统可能不回调 mouseUp）
+        resetPointerState()
+        updateHover(nil)
+        onWindowDragged?()
+        window?.performDrag(with: down)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        defer { resetPointerState() }
+        guard isInteractionEnabled,
+              downEvent != nil,
+              let key = pressedKey,
+              key == remoteKey(for: event) else {
+            return
+        }
+        onSelectKey?(key)
+    }
+}
+
+// MARK: - Sculpted Matte Black Vector RC003 Remote (Pure Artwork Only, 2x Metal Plane)
 
 struct RemoteVisualView: View {
     @Environment(\.colorScheme) private var colorScheme
@@ -66,10 +217,6 @@ struct RemoteVisualView: View {
     let editingKey: RemoteKey?
     let hoveredKey: RemoteKey?
     let isDimmed: Bool
-    let onHoverKey: (RemoteKey?) -> Void
-    let onSelectKey: (RemoteKey) -> Void
-    let onDragChanged: () -> Void
-    let onDragEnded: () -> Void
 
     private var dpadTilt: (x: CGFloat, y: CGFloat, angle: Double) {
         guard !reduceMotion else { return (0, 0, 0) }
@@ -103,113 +250,69 @@ struct RemoteVisualView: View {
         let padX: CGFloat = 28
         let padY: CGFloat = 28
 
-        ZStack {
-            // 1. Flattened 2x supersampled Metal plane: chassis + side wall + ALL 13 button icons
-            //    deform together under the exact same 3D perspective matrix.
-            ZStack(alignment: .topLeading) {
-                if abs(sideOffset.width) > 0.2 || abs(sideOffset.height) > 0.2 {
-                    sideThicknessExtrusion(offset: sideOffset)
-                        .offset(x: padX, y: padY)
-                }
-
-                remoteChassis
-                    .shadow(
-                        color: Color.black.opacity(colorScheme == .dark ? 0.46 : 0.22),
-                        radius: editingKey != nil ? 16 : 12,
-                        x: sideOffset.width * 0.55,
-                        y: editingKey != nil ? 10 : 7
-                    )
+        ZStack(alignment: .topLeading) {
+            if abs(sideOffset.width) > 0.2 || abs(sideOffset.height) > 0.2 {
+                sideThicknessExtrusion(offset: sideOffset)
                     .offset(x: padX, y: padY)
-
-                ZStack(alignment: .topLeading) {
-                    roundButtonArtwork(.power, center: RemoteLayout.remoteButtonCenter(for: .power))
-                    roundButtonArtwork(.voice, center: RemoteLayout.remoteButtonCenter(for: .voice))
-
-                    ZStack {
-                        wheelArtwork
-                        okArtwork
-                    }
-                    .frame(width: RemoteLayout.dpadFrameSize, height: RemoteLayout.dpadFrameSize)
-                    .position(RemoteLayout.dpadCenter)
-
-                    roundButtonArtwork(.back, center: RemoteLayout.remoteButtonCenter(for: .back))
-                    roundButtonArtwork(.home, center: RemoteLayout.remoteButtonCenter(for: .home))
-                    roundButtonArtwork(.menu, center: RemoteLayout.remoteButtonCenter(for: .menu))
-
-                    volumeRockerArtwork
-                        .position(
-                            x: RemoteLayout.volumeRockerRect.midX,
-                            y: RemoteLayout.volumeRockerRect.midY
-                        )
-
-                    roundButtonArtwork(.tv, center: RemoteLayout.remoteButtonCenter(for: .tv))
-                }
-                .frame(width: RemoteLayout.remoteWidth, height: RemoteLayout.remoteHeight, alignment: .topLeading)
-                .offset(x: padX, y: padY)
             }
-            .frame(
-                width: RemoteLayout.remoteWidth + padX * 2,
-                height: RemoteLayout.remoteHeight + padY * 2,
-                alignment: .topLeading
-            )
-            .scaleEffect(2.0)
-            .frame(
-                width: (RemoteLayout.remoteWidth + padX * 2) * 2,
-                height: (RemoteLayout.remoteHeight + padY * 2) * 2
-            )
-            .drawingGroup(opaque: false)
-            .scaleEffect(0.5)
-            .frame(
-                width: RemoteLayout.remoteWidth + padX * 2,
-                height: RemoteLayout.remoteHeight + padY * 2
-            )
-            .allowsHitTesting(false)
 
-            // 2. Unified 13-key hit & window-drag layer in exact 140x368 local coordinates
-            //    Drag > 5pt moves the borderless floating remote smoothly; tap <= 5pt selects the key.
-            Color.clear
-                .frame(width: RemoteLayout.remoteWidth, height: RemoteLayout.remoteHeight)
-                .contentShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
-                .onContinuousHover(coordinateSpace: .local) { phase in
-                    switch phase {
-                    case .active(let point):
-                        let hit = RemoteLayout.hitKey(at: point)
-                        if hoveredKey != hit {
-                            onHoverKey(hit)
-                        }
-                    case .ended:
-                        if hoveredKey != nil {
-                            onHoverKey(nil)
-                        }
-                    }
-                }
-                .gesture(
-                    DragGesture(minimumDistance: 0, coordinateSpace: .local)
-                        .onChanged { value in
-                            if hypot(value.translation.width, value.translation.height) > 5 {
-                                onDragChanged()
-                            }
-                        }
-                        .onEnded { value in
-                            if hypot(value.translation.width, value.translation.height) > 5 {
-                                onDragEnded()
-                            } else if let key = RemoteLayout.hitKey(at: value.startLocation) {
-                                onSelectKey(key)
-                            }
-                        }
+            remoteChassis
+                .shadow(
+                    color: Color.black.opacity(colorScheme == .dark ? 0.46 : 0.22),
+                    radius: editingKey != nil ? 16 : 12,
+                    x: sideOffset.width * 0.55,
+                    y: editingKey != nil ? 10 : 7
                 )
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("小米蓝牙遥控器")
+                .offset(x: padX, y: padY)
+
+            ZStack(alignment: .topLeading) {
+                roundButtonArtwork(.power, center: RemoteLayout.remoteButtonCenter(for: .power))
+                roundButtonArtwork(.voice, center: RemoteLayout.remoteButtonCenter(for: .voice))
+
+                ZStack {
+                    wheelArtwork
+                    okArtwork
+                }
+                .frame(width: RemoteLayout.dpadFrameSize, height: RemoteLayout.dpadFrameSize)
+                .position(RemoteLayout.dpadCenter)
+
+                roundButtonArtwork(.back, center: RemoteLayout.remoteButtonCenter(for: .back))
+                roundButtonArtwork(.home, center: RemoteLayout.remoteButtonCenter(for: .home))
+                roundButtonArtwork(.menu, center: RemoteLayout.remoteButtonCenter(for: .menu))
+
+                volumeRockerArtwork
+                    .position(
+                        x: RemoteLayout.volumeRockerRect.midX,
+                        y: RemoteLayout.volumeRockerRect.midY
+                    )
+
+                roundButtonArtwork(.tv, center: RemoteLayout.remoteButtonCenter(for: .tv))
+            }
+            .frame(width: RemoteLayout.remoteWidth, height: RemoteLayout.remoteHeight, alignment: .topLeading)
+            .offset(x: padX, y: padY)
         }
+        .frame(
+            width: RemoteLayout.remoteWidth + padX * 2,
+            height: RemoteLayout.remoteHeight + padY * 2,
+            alignment: .topLeading
+        )
+        .scaleEffect(2.0)
+        .frame(
+            width: (RemoteLayout.remoteWidth + padX * 2) * 2,
+            height: (RemoteLayout.remoteHeight + padY * 2) * 2
+        )
+        .drawingGroup(opaque: false)
+        .scaleEffect(0.5)
         .frame(width: RemoteLayout.remoteWidth, height: RemoteLayout.remoteHeight)
         .opacity(isDimmed ? 0.72 : 1.0)
         .animation(.easeOut(duration: 0.18), value: isDimmed)
+        .allowsHitTesting(false)
     }
 
     // MARK: - Side Thickness Extrusion
 
     private func sideThicknessExtrusion(offset: CGSize) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: RemoteLayout.remoteCornerRadius, style: .continuous)
         let isLeftSideExposed = offset.width < 0
         return ZStack {
             ForEach([1.0, 0.86, 0.72, 0.58, 0.44, 0.30, 0.16], id: \.self) { t in
@@ -251,7 +354,7 @@ struct RemoteVisualView: View {
     // MARK: - Chassis
 
     private var remoteChassis: some View {
-        let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: RemoteLayout.remoteCornerRadius, style: .continuous)
         return shape
             .fill(
                 LinearGradient(

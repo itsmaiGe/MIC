@@ -666,6 +666,7 @@ final class ConfigStore {
     private var dirSource: DispatchSourceFileSystemObject?
     private var reloadWorkItem: DispatchWorkItem?
     private var lastWrittenData: Data?
+    private(set) var isWriteProtected: Bool = false
 
     init() {
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
@@ -681,8 +682,9 @@ final class ConfigStore {
     func loadOrCreate() -> (config: AppConfig, error: String?) {
         ensureDirectory()
         if !FileManager.default.fileExists(atPath: fileURL.path) {
+            isWriteProtected = false
             let defaults = AppConfig.defaults
-            let err = save(defaults)
+            let err = save(defaults, forceOverwrite: true)
             return (defaults, err)
         }
 
@@ -690,15 +692,17 @@ final class ConfigStore {
             let data = try Data(contentsOf: fileURL)
             let decoded = try JSONDecoder().decode(AppConfig.self, from: data)
             if decoded.version > AppConfig.currentVersion {
+                isWriteProtected = true
                 return (
                     .defaults,
                     "配置文件版本（v\(decoded.version)）高于当前应用，已保留原文件并暂用默认映射。"
                 )
             }
+            isWriteProtected = false
             lastWrittenData = data
             return (decoded.normalized(), nil)
         } catch {
-            // 保留损坏或不可读的原文件，绝不静默覆盖
+            isWriteProtected = true
             return (
                 .defaults,
                 "配置文件读取失败，已保留原文件并暂用默认映射：\(error.localizedDescription)"
@@ -707,13 +711,17 @@ final class ConfigStore {
     }
 
     @discardableResult
-    func save(_ config: AppConfig) -> String? {
+    func save(_ config: AppConfig, forceOverwrite: Bool = false) -> String? {
+        if isWriteProtected && !forceOverwrite {
+            return "原配置文件受损或版本过高，未覆盖磁盘文件；可修复该文件或点击「恢复全部默认」重建。"
+        }
         ensureDirectory()
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         do {
             let data = try encoder.encode(config.normalized())
             try data.write(to: fileURL, options: .atomic)
+            isWriteProtected = false
             lastWrittenData = data
             return nil
         } catch {
@@ -766,13 +774,16 @@ final class ConfigStore {
                 }
                 let decoded = try JSONDecoder().decode(AppConfig.self, from: data)
                 if decoded.version > AppConfig.currentVersion {
+                    self.isWriteProtected = true
                     self.onError?("外部配置文件版本过高（v\(decoded.version)），未加载。")
                     return
                 }
+                self.isWriteProtected = false
                 self.lastWrittenData = data
                 self.onError?(nil)
                 self.onExternalReload?(decoded.normalized())
             } catch {
+                self.isWriteProtected = true
                 self.onError?("外部配置文件解析失败，已保留原文件。")
             }
         }

@@ -1,5 +1,6 @@
 import Foundation
 import CoreGraphics
+import QuartzCore
 
 enum RemoteLayout {
     // Borderless transparent floating canvas (zero visible frame, generous shadow & 3D tilt room)
@@ -9,6 +10,7 @@ enum RemoteLayout {
 
     static let remoteWidth: CGFloat = 140
     static let remoteHeight: CGFloat = 368
+    static let remoteCornerRadius: CGFloat = 28
     static let remoteTopY: CGFloat = 36
 
     // Bottom floating dock dimensions (steady width prevents abrupt jump on hover)
@@ -90,6 +92,83 @@ enum RemoteLayout {
 
     static func remoteCenter(for editingKey: RemoteKey?) -> CGPoint {
         editingKey == nil ? remoteOverviewCenter : remoteFocusCenter
+    }
+
+    /// 统一的 3D 透视变换矩阵（绘制层与 AppKit 命中层共享同一真相源）
+    static func perspectiveTransform(yaw: Double, pitch: Double, roll: Double, anchorPoint: CGPoint) -> CATransform3D {
+        guard abs(yaw) > 0.01 || abs(pitch) > 0.01 || abs(roll) > 0.01 else {
+            return CATransform3DIdentity
+        }
+        var rot = CATransform3DIdentity
+        rot.m34 = -1.0 / 620.0
+        rot = CATransform3DRotate(rot, CGFloat(yaw * .pi / 180.0), 0, 1, 0)
+        rot = CATransform3DRotate(rot, CGFloat(pitch * .pi / 180.0), 1, 0, 0)
+        rot = CATransform3DRotate(rot, CGFloat(roll * .pi / 180.0), 0, 0, 1)
+
+        let toOrigin = CATransform3DMakeTranslation(-anchorPoint.x, -anchorPoint.y, 0)
+        let back = CATransform3DMakeTranslation(anchorPoint.x, anchorPoint.y, 0)
+        return CATransform3DConcat(CATransform3DConcat(toOrigin, rot), back)
+    }
+
+    /// 将舞台坐标系（左上角原点）中的鼠标点通过精确 3×3 逆透视单应矩阵反算到遥控器 140×368 局部坐标
+    static func remoteLocalPoint(
+        fromStagePoint stagePoint: CGPoint,
+        editingKey: RemoteKey?,
+        reduceMotion: Bool
+    ) -> CGPoint? {
+        let isFocused = (editingKey != nil)
+        let center = remoteCenter(for: editingKey)
+        let scale: CGFloat = isFocused ? focusZoomScale : 1.0
+
+        var unprojected = stagePoint
+        if isFocused && !reduceMotion {
+            let tilt = focusTilt(for: editingKey)
+            let m = perspectiveTransform(yaw: tilt.yaw, pitch: tilt.pitch, roll: tilt.roll, anchorPoint: center)
+            // Extract 3x3 homogeneous projection matrix (row-vector convention: [x, y, 1] * H = [x', y', w'])
+            let a = Double(m.m11), b = Double(m.m12), c = Double(m.m14)
+            let d = Double(m.m21), e = Double(m.m22), f = Double(m.m24)
+            let g = Double(m.m41), h = Double(m.m42), k = Double(m.m44)
+
+            let det = a * (e * k - f * h) - b * (d * k - f * g) + c * (d * h - e * g)
+            guard abs(det) > 1e-12 else { return nil }
+            let invDet = 1.0 / det
+
+            // Adjugate / det = H^-1
+            let i11 = (e * k - f * h) * invDet
+            let i12 = (c * h - b * k) * invDet
+            let i13 = (b * f - c * e) * invDet
+            let i21 = (f * g - d * k) * invDet
+            let i22 = (a * k - c * g) * invDet
+            let i23 = (c * d - a * f) * invDet
+            let i31 = (d * h - e * g) * invDet
+            let i32 = (b * g - a * h) * invDet
+            let i33 = (a * e - b * d) * invDet
+
+            let px = Double(stagePoint.x)
+            let py = Double(stagePoint.y)
+            let w = px * i13 + py * i23 + i33
+            guard abs(w) > 1e-9 else { return nil }
+            unprojected = CGPoint(
+                x: (px * i11 + py * i21 + i31) / w,
+                y: (px * i12 + py * i22 + i32) / w
+            )
+        }
+
+        return CGPoint(
+            x: (unprojected.x - center.x) / scale + remoteWidth / 2,
+            y: (unprojected.y - center.y) / scale + remoteHeight / 2
+        )
+    }
+
+    /// 判断遥控器局部坐标是否落在圆角机身内（用于精准区分点击机身 vs 点击外部空白）
+    static func isInsideRemoteBody(_ localPoint: CGPoint) -> Bool {
+        let rect = CGRect(x: 0, y: 0, width: remoteWidth, height: remoteHeight)
+        guard rect.contains(localPoint) else { return false }
+        let r = remoteCornerRadius
+        let innerRect = rect.insetBy(dx: r, dy: r)
+        let clampedX = min(max(localPoint.x, innerRect.minX), innerRect.maxX)
+        let clampedY = min(max(localPoint.y, innerRect.minY), innerRect.maxY)
+        return hypot(localPoint.x - clampedX, localPoint.y - clampedY) <= r
     }
 
     /// 方向盘统一极坐标命中测试（在 110×110 局部坐标系中，圆心为 (55, 55)）

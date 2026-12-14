@@ -129,23 +129,9 @@ final class FirstClickNSView: NSView {
     }
 }
 
-// MARK: - Unified Liquid Glass Surface Helper (Guarantees Backing Alpha >= 0.08 So Transparent Window Never Passes Clicks Through)
-
-extension View {
-    func floatingGlassSurface<S: Shape>(in shape: S, colorScheme: ColorScheme) -> some View {
-        let hitAnchor = colorScheme == .dark
-            ? Color(white: 0.14).opacity(0.08)
-            : Color(white: 0.96).opacity(0.08)
-        return self
-            .background(hitAnchor, in: shape)
-            .glassEffect(.regular, in: shape)
-    }
-}
-
 // MARK: - Pure Untinted Liquid Glass Menu Surface & Row
 
 struct FloatingMenuCard<Content: View>: View {
-    @Environment(\.colorScheme) private var colorScheme
     let width: CGFloat
     @ViewBuilder let content: Content
 
@@ -156,7 +142,7 @@ struct FloatingMenuCard<Content: View>: View {
         }
         .padding(6)
         .frame(width: width)
-        .floatingGlassSurface(in: shape, colorScheme: colorScheme)
+        .glassEffect(.regular, in: shape)
     }
 }
 
@@ -208,7 +194,6 @@ struct FloatingMenuRow: View {
 // MARK: - Seamless Direct-on-Window Liquid Glass Key Editor (No Outer Box Wall, No Duplicate Controls)
 
 struct KeyFocusEditorCard: View {
-    @Environment(\.colorScheme) private var colorScheme
     let key: RemoteKey
     let controller: AppController
 
@@ -233,9 +218,6 @@ struct KeyFocusEditorCard: View {
             }
         }
         .frame(width: RemoteLayout.focusEditorWidth)
-        .onDisappear {
-            controller.cancelShortcutRecording()
-        }
     }
 
     // MARK: - Pure Two-Slot Controls Floating Directly on Unified Window Glass
@@ -436,10 +418,7 @@ struct KeyFocusEditorCard: View {
         .padding(.horizontal, 12)
         .frame(maxWidth: .infinity)
         .frame(height: 36)
-        .floatingGlassSurface(
-            in: RoundedRectangle(cornerRadius: 12, style: .continuous),
-            colorScheme: colorScheme
-        )
+        .glassEffect(.regular, in: .rect(cornerRadius: 12, style: .continuous))
         .overlay {
             FirstClickHitButton(cornerRadius: 12, isEnabled: isEnabled, hoverAlpha: 0.07, action: action)
         }

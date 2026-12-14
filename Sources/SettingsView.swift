@@ -92,18 +92,22 @@ struct SettingsView: View {
             : .easeInOut(duration: 0.18)
 
         ZStack(alignment: .topLeading) {
-            // Tap empty area in focus mode to return smoothly to portrait overview
-            if isFocused {
-                Color.clear
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        if ui.activeDropdown != nil {
-                            ui.closeDropdown()
-                        } else {
-                            controller.closeEditor()
-                        }
-                    }
+            // Window-level empty-space click handler:
+            // Overview empty click -> hide floating remote; Focus empty click -> close dropdown or return to overview
+            FirstClickHitButton(cornerRadius: 0, hoverAlpha: 0.0) {
+                if ui.showResetAllConfirmation {
+                    ui.showResetAllConfirmation = false
+                } else if ui.showPermissionSheet {
+                    controller.dismissPermissionSheet()
+                } else if ui.activeDropdown != nil {
+                    ui.closeDropdown()
+                } else if isFocused {
+                    controller.closeEditor()
+                } else {
+                    controller.hideMainWindow()
+                }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             // Full-width borderless transparent stage: whole remote 1.10x 3D tilt, ZERO fade mask!
             let stageWidth = isFocused ? RemoteLayout.focusWidth : RemoteLayout.overviewWidth
@@ -118,11 +122,7 @@ struct SettingsView: View {
                 pressedKeys: model.pressedKeys,
                 editingKey: ui.editingKey,
                 hoveredKey: (hasModalOverlay || hasDropdown) ? nil : ui.hoveredKey,
-                isDimmed: model.isDimmed,
-                onHoverKey: { ui.hoveredKey = (hasModalOverlay || hasDropdown) ? nil : $0 },
-                onSelectKey: { controller.selectKey($0) },
-                onDragChanged: { controller.updateWindowDrag() },
-                onDragEnded: { controller.endWindowDrag() }
+                isDimmed: model.isDimmed
             )
             .scaleEffect(isFocused ? RemoteLayout.focusZoomScale : 1.0)
             .position(targetCenter)
@@ -137,7 +137,18 @@ struct SettingsView: View {
             )
             .blur(radius: shouldBlurRemote ? 7 : 0)
             .opacity(shouldBlurRemote ? 0.22 : 1.0)
-            .allowsHitTesting(!hasModalOverlay && !isDockMoreOpen)
+
+            // Native AppKit remote interaction layer (exact inverse-3D hit test + performDrag)
+            RemoteInteractionOverlay(
+                editingKey: ui.editingKey,
+                reduceMotion: reduceMotion,
+                isEnabled: !hasModalOverlay && !isDockMoreOpen,
+                suppressHover: hasModalOverlay || hasDropdown,
+                onHoverKey: { ui.hoveredKey = $0 },
+                onSelectKey: { controller.selectKey($0) },
+                onWindowDragged: { controller.markWindowManuallyDragged() }
+            )
+            .frame(width: stageWidth, height: RemoteLayout.panelHeight)
 
             // Unified Bottom Liquid Glass Floating Dock
             if !isFocused && !hasModalOverlay {
@@ -236,7 +247,7 @@ struct SettingsView: View {
             }
         }
         .frame(width: RemoteLayout.dockWidth, height: RemoteLayout.dockHeight)
-        .floatingGlassSurface(in: Capsule(style: .continuous), colorScheme: colorScheme)
+        .glassEffect(.regular, in: .capsule)
         .animation(reduceMotion ? .easeOut(duration: 0.12) : .easeInOut(duration: 0.18), value: ui.hoveredKey != nil)
     }
 
@@ -488,10 +499,7 @@ struct SettingsView: View {
         }
         .padding(16)
         .frame(width: 236)
-        .floatingGlassSurface(
-            in: RoundedRectangle(cornerRadius: RemoteLayout.cardCornerRadius, style: .continuous),
-            colorScheme: colorScheme
-        )
+        .glassEffect(.regular, in: .rect(cornerRadius: RemoteLayout.cardCornerRadius, style: .continuous))
     }
 
     private func permissionRow(
@@ -578,9 +586,6 @@ struct SettingsView: View {
         }
         .padding(16)
         .frame(width: 232)
-        .floatingGlassSurface(
-            in: RoundedRectangle(cornerRadius: RemoteLayout.cardCornerRadius, style: .continuous),
-            colorScheme: colorScheme
-        )
+        .glassEffect(.regular, in: .rect(cornerRadius: RemoteLayout.cardCornerRadius, style: .continuous))
     }
 }

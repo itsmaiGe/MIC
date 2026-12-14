@@ -34,9 +34,6 @@ final class AppController: NSObject, NSWindowDelegate {
     private var mainWindow: NSWindow?
     private var hostingController: NSHostingController<AnyView>?
     private var hasPositionedWindow = false
-    private var lastAutoHideTime: TimeInterval = 0
-    private var dragStartMouse: NSPoint?
-    private var dragStartWindowOrigin: NSPoint?
     private var preExpandOriginX: CGFloat?
     private var clampedExpandOriginX: CGFloat?
     private var appObservers: [NSObjectProtocol] = []
@@ -220,60 +217,43 @@ final class AppController: NSObject, NSWindowDelegate {
 
     func toggleMainWindow() {
         if let window = mainWindow, window.isVisible {
-            hideMainWindow(autoHidden: false)
-            return
+            hideMainWindow()
+        } else {
+            showMainWindow()
         }
-        // 避免点击菜单栏图标瞬间刚触发 windowDidResignKey 自动隐藏后又立刻弹回
-        if ProcessInfo.processInfo.systemUptime - lastAutoHideTime < 0.25 {
-            return
-        }
-        showMainWindow()
     }
 
-    func hideMainWindow(autoHidden: Bool) {
+    func hideMainWindow() {
         guard let window = mainWindow, window.isVisible else { return }
-        endWindowDrag()
-        if autoHidden {
-            lastAutoHideTime = ProcessInfo.processInfo.systemUptime
-        }
         window.orderOut(nil)
         clearWindowTransientState()
     }
 
-    func updateWindowDrag() {
-        guard let window = mainWindow else { return }
-        let currentMouse = NSEvent.mouseLocation
-        if let startMouse = dragStartMouse, let startOrigin = dragStartWindowOrigin {
-            window.setFrameOrigin(
-                NSPoint(
-                    x: startOrigin.x + (currentMouse.x - startMouse.x),
-                    y: startOrigin.y + (currentMouse.y - startMouse.y)
-                )
-            )
-            preExpandOriginX = nil
-            clampedExpandOriginX = nil
-            hasPositionedWindow = true
-        } else {
-            dragStartMouse = currentMouse
-            dragStartWindowOrigin = window.frame.origin
-        }
-    }
-
-    func endWindowDrag() {
-        dragStartMouse = nil
-        dragStartWindowOrigin = nil
+    func markWindowManuallyDragged() {
+        preExpandOriginX = nil
+        clampedExpandOriginX = nil
+        hasPositionedWindow = true
     }
 
     func showMainWindow() {
         let window = ensureMainWindow()
-        onMenuOrWindowOpened()
         syncWindowSize(animated: false)
-        if !hasPositionedWindow {
+        if !hasPositionedWindow || !isWindowOnAnyVisibleScreen(window) {
             positionWindowNearStatusItem(window)
             hasPositionedWindow = true
         }
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
+        // 必须在窗口可见之后再刷新并启动权限轮询，确保 window.isVisible 已为 true
+        onMenuOrWindowOpened()
+    }
+
+    private func isWindowOnAnyVisibleScreen(_ window: NSWindow) -> Bool {
+        let frame = window.frame
+        return NSScreen.screens.contains { screen in
+            let intersection = screen.visibleFrame.intersection(frame)
+            return !intersection.isNull && intersection.width >= 120 && intersection.height >= 160
+        }
     }
 
     private func positionWindowNearStatusItem(_ window: NSWindow) {
@@ -303,8 +283,6 @@ final class AppController: NSObject, NSWindowDelegate {
         let hosting = NSHostingController(rootView: rootView)
         hosting.safeAreaRegions = []
         hosting.sizingOptions = []
-        hosting.view.wantsLayer = true
-        hosting.view.layer?.backgroundColor = NSColor.clear.cgColor
 
         let initialSize = NSSize(width: RemoteLayout.overviewWidth, height: RemoteLayout.panelHeight)
         let window = FloatingRemoteWindow(
@@ -316,11 +294,14 @@ final class AppController: NSObject, NSWindowDelegate {
         window.contentViewController = hosting
         window.setContentSize(initialSize)
         window.isOpaque = false
-        window.backgroundColor = .clear
+        // 0.001 肉眼完全透明，同时保证 macOS 27 WindowServer 稳定命中本窗口、绝不点击穿透到底层应用
+        window.backgroundColor = NSColor.black.withAlphaComponent(0.001)
         window.hasShadow = false
         window.level = .floating
+        window.ignoresMouseEvents = false
         window.collectionBehavior = [.moveToActiveSpace, .transient]
-        window.isMovableByWindowBackground = true
+        window.isMovable = true
+        window.isMovableByWindowBackground = false
         window.isReleasedWhenClosed = false
         window.delegate = self
 
@@ -385,10 +366,6 @@ final class AppController: NSObject, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         clearWindowTransientState()
-    }
-
-    func windowDidResignKey(_ notification: Notification) {
-        hideMainWindow(autoHidden: true)
     }
 
     // MARK: - User Actions
@@ -491,7 +468,7 @@ final class AppController: NSObject, NSWindowDelegate {
         } else if ui.showPermissionSheet {
             dismissPermissionSheet()
         } else {
-            hideMainWindow(autoHidden: false)
+            hideMainWindow()
         }
     }
 
@@ -518,7 +495,7 @@ final class AppController: NSObject, NSWindowDelegate {
     func resetToDefaults() {
         cancelShortcutRecording()
         ui.showResetAllConfirmation = false
-        applyUpdatedConfig(.defaults)
+        applyUpdatedConfig(.defaults, forceOverwrite: true)
     }
 
     func revealConfigFile() {
@@ -649,10 +626,10 @@ final class AppController: NSObject, NSWindowDelegate {
 
     // MARK: - Internal Event Handling
 
-    private func applyUpdatedConfig(_ config: AppConfig) {
+    private func applyUpdatedConfig(_ config: AppConfig, forceOverwrite: Bool = false) {
         let normalized = config.normalized()
         model.config = normalized
-        model.configError = configStore.save(normalized)
+        model.configError = configStore.save(normalized, forceOverwrite: forceOverwrite)
         gesture.cancelAll()
         injector.invalidatePending()
         syncKeyMappingIfNeeded()
@@ -771,7 +748,7 @@ final class AppController: NSObject, NSWindowDelegate {
             object: nil,
             queue: .main
         ) { _ in
-            AppController.shared.hideMainWindow(autoHidden: true)
+            AppController.shared.hideMainWindow()
         }
         appObservers = [activeObs, resignObs]
     }
