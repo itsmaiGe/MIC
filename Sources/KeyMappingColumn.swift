@@ -22,14 +22,14 @@ struct KeyMappingColumn: View {
             ForEach(Array(group.keys.enumerated()), id: \.element.id) { idx, key in
                 if idx > 0 {
                     Divider()
-                        .opacity(0.16)
+                        .opacity(0.14)
                         .padding(.horizontal, 10)
                 }
                 keyRow(key)
             }
         }
         .frame(width: RemoteLayout.columnWidth)
-        .glassEffect(.regular, in: .rect(cornerRadius: 16, style: .continuous))
+        .glassEffect(.regular, in: .rect(cornerRadius: RemoteLayout.cardCornerRadius, style: .continuous))
     }
 
     private func keyRow(_ key: RemoteKey) -> some View {
@@ -45,17 +45,23 @@ struct KeyMappingColumn: View {
         } label: {
             HStack(spacing: 8) {
                 if side == .left {
-                    rowText(key: key, binding: binding, alignment: .trailing)
+                    // Right-aligned strict grid facing the remote:
+                    // [Action & Secondary Badges]  [42pt Key Name]  [18pt Icon]
+                    actionBadges(binding: binding, alignTrailing: true)
+                    keyNameLabel(key: key, alignment: .trailing)
                     keyIcon(key: key, active: isPressed || isSelected)
                 } else {
+                    // Left-aligned strict grid facing the remote:
+                    // [18pt Icon]  [42pt Key Name]  [Action & Secondary Badges]
                     keyIcon(key: key, active: isPressed || isSelected)
-                    rowText(key: key, binding: binding, alignment: .leading)
+                    keyNameLabel(key: key, alignment: .leading)
+                    actionBadges(binding: binding, alignTrailing: false)
                 }
             }
             .padding(.horizontal, 10)
             .frame(width: RemoteLayout.columnWidth, height: RemoteLayout.rowHeight)
             .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                RoundedRectangle(cornerRadius: RemoteLayout.innerCornerRadius, style: .continuous)
                     .fill(rowHighlightColor(pressed: isPressed, selected: isSelected, hovered: isHovered))
                     .padding(3)
             )
@@ -69,63 +75,81 @@ struct KeyMappingColumn: View {
                 ui.hoveredKey = nil
             }
         }
-        .animation(.easeOut(duration: isPressed ? 0.1 : 0.26), value: isPressed)
+        .animation(.easeOut(duration: isPressed ? 0.1 : 0.24), value: isPressed)
         .animation(.easeOut(duration: 0.14), value: isSelected)
         .animation(.easeOut(duration: 0.12), value: isHovered)
-        .popover(
-            isPresented: Binding(
-                get: { ui.editingKey == key },
-                set: { presented in
-                    if !presented && ui.editingKey == key {
-                        controller.closeEditor()
-                    }
-                }
-            ),
-            arrowEdge: side == .left ? .trailing : .leading
-        ) {
-            KeyEditorPopover(key: key, controller: controller)
+    }
+
+    private func keyNameLabel(key: RemoteKey, alignment: Alignment) -> some View {
+        Text(key.displayName)
+            .font(.system(size: 12, weight: .medium))
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .frame(width: 42, alignment: alignment)
+    }
+
+    private func actionBadges(binding: KeyBinding, alignTrailing: Bool) -> some View {
+        HStack(spacing: 5) {
+            if alignTrailing {
+                Spacer(minLength: 0)
+                secondaryBadge(for: binding)
+                primaryActionBadge(for: binding)
+            } else {
+                primaryActionBadge(for: binding)
+                secondaryBadge(for: binding)
+                Spacer(minLength: 0)
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func primaryActionBadge(for binding: KeyBinding) -> some View {
+        let title = compactPrimaryTitle(for: binding.single)
+        let isEmpty = (binding.single == .none)
+        return Text(title)
+            .font(.system(size: 12, weight: .medium, design: .rounded))
+            .foregroundStyle(isEmpty ? .secondary : .primary)
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 3)
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(Color.primary.opacity(isEmpty ? 0.04 : 0.08))
+            )
+    }
+
+    @ViewBuilder
+    private func secondaryBadge(for binding: KeyBinding) -> some View {
+        if let text = binding.secondarySummary {
+            Text(text)
+                .font(.system(size: 10.5, weight: .medium))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(
+                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        .fill(Color.primary.opacity(0.05))
+                )
         }
     }
 
-    private func rowText(key: RemoteKey, binding: KeyBinding, alignment: HorizontalAlignment) -> some View {
-        VStack(alignment: alignment, spacing: 1) {
-            HStack(spacing: 6) {
-                if alignment == .trailing {
-                    Text(binding.single.displayTitle())
-                        .font(.system(size: 12.5, weight: .medium))
-                        .foregroundStyle(binding.single == .none ? .secondary : .primary)
-                        .lineLimit(1)
-                    Text(key.displayName)
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                } else {
-                    Text(key.displayName)
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                    Text(binding.single.displayTitle())
-                        .font(.system(size: 12.5, weight: .medium))
-                        .foregroundStyle(binding.single == .none ? .secondary : .primary)
-                        .lineLimit(1)
-                }
-            }
-
-            if let secondary = binding.secondarySummary {
-                Text(secondary)
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
+    private func compactPrimaryTitle(for action: KeyAction) -> String {
+        switch action {
+        case .rightClick(.contextKey): return "右键 · 选中"
+        case .rightClick(.mouseCursor): return "右键 · 鼠标"
+        case .none: return "无"
+        default: return action.displayTitle()
         }
-        .frame(maxWidth: .infinity, alignment: alignment == .trailing ? .trailing : .leading)
     }
 
     private func keyIcon(key: RemoteKey, active: Bool) -> some View {
         Image(systemName: RemoteLayout.symbolName(for: key))
-            .font(.system(size: 11, weight: .medium))
+            .font(.system(size: 11.5, weight: .medium))
             .foregroundStyle(active ? Color.accentColor : Color.secondary)
-            .frame(width: 20, height: 20)
+            .frame(width: 18, height: 18)
     }
 
     private func rowHighlightColor(pressed: Bool, selected: Bool, hovered: Bool) -> Color {

@@ -1,6 +1,6 @@
 import SwiftUI
 
-struct KeyEditorPopover: View {
+struct KeyEditorBar: View {
     let key: RemoteKey
     let controller: AppController
 
@@ -11,111 +11,131 @@ struct KeyEditorPopover: View {
         let isRecordingSingle = (model.recorderTarget == RecorderTarget(key: key, slot: .single))
         let isRecordingDouble = (model.recorderTarget == RecorderTarget(key: key, slot: .double))
 
-        VStack(alignment: .leading, spacing: 12) {
-            // Header
+        VStack(alignment: .leading, spacing: 10) {
+            // Header line
             HStack(spacing: 8) {
                 Image(systemName: RemoteLayout.symbolName(for: key))
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(Color.accentColor)
                     .frame(width: 22, height: 22)
-                    .background(Color.accentColor.opacity(0.14), in: Circle())
-                Text(key.displayName)
-                    .font(.headline)
-                Spacer()
-            }
+                    .background(Color.accentColor.opacity(0.14), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
 
-            Divider()
+                Text("编辑「\(key.displayName)」")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.primary)
+                    .fixedSize(horizontal: true, vertical: false)
 
-            // Single press
-            VStack(alignment: .leading, spacing: 5) {
-                Text("单按")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                if isRecordingSingle {
-                    ShortcutRecorderInlineView {
-                        controller.cancelShortcutRecording()
-                    }
-                } else {
-                    actionMenu(
-                        current: binding.single,
-                        allowFn: true,
-                        isDoubleSlot: false,
-                        onSelect: { action in
-                            controller.updateAction(for: key, slot: .single, action: action)
-                        },
-                        onStartRecord: {
-                            controller.startShortcutRecording(for: key, slot: .single)
-                        }
-                    )
+                if binding.isFn {
+                    Text("Fn 由系统直接处理，按住说话零延迟")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                } else if binding.double != .none {
+                    Text("设了双击时，单按会晚约 \(model.config.timing.doubleClickMs)ms")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
-            }
 
-            // Double click
-            VStack(alignment: .leading, spacing: 5) {
-                Text("双击")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                if isRecordingDouble {
-                    ShortcutRecorderInlineView {
-                        controller.cancelShortcutRecording()
-                    }
-                } else {
-                    actionMenu(
-                        current: binding.double,
-                        allowFn: false,
-                        isDoubleSlot: true,
-                        onSelect: { action in
-                            controller.updateAction(for: key, slot: .double, action: action)
-                        },
-                        onStartRecord: {
-                            controller.startShortcutRecording(for: key, slot: .double)
-                        }
-                    )
-                    .disabled(binding.isFn)
-                    .opacity(binding.isFn ? 0.45 : 1.0)
-                }
-            }
+                Spacer(minLength: 8)
 
-            // Repeat on hold
-            Toggle(
-                "长按连发",
-                isOn: Binding(
-                    get: { binding.repeatOnHold },
-                    set: { controller.updateRepeat(for: key, enabled: $0) }
-                )
-            )
-            .toggleStyle(.switch)
-            .controlSize(.small)
-            .disabled(binding.isFn)
-            .opacity(binding.isFn ? 0.45 : 1.0)
-
-            // Contextual explanation
-            if binding.isFn {
-                Text("Fn 由系统直接处理，按住说话零延迟。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            } else if binding.double != .none {
-                Text("设了双击时，单按会晚约 \(model.config.timing.doubleClickMs) 毫秒触发。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            Divider()
-
-            // Reset single key
-            HStack {
-                Spacer()
-                Button("恢复此键默认") {
+                Button("恢复默认") {
                     controller.resetKey(key)
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(.plain)
                 .font(.caption)
-                .foregroundStyle(isDefault ? .secondary : Color.accentColor)
+                .foregroundStyle(isDefault ? Color.secondary.opacity(0.5) : Color.accentColor)
                 .disabled(isDefault)
+
+                Button {
+                    controller.closeEditor()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 22, height: 22)
+                        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .help("关闭编辑")
+            }
+
+            // Controls line: Single | Double | Repeat
+            HStack(spacing: 14) {
+                HStack(spacing: 6) {
+                    Text("单按")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize()
+                    if isRecordingSingle {
+                        ShortcutRecorderInlineView {
+                            controller.cancelShortcutRecording()
+                        }
+                        .frame(width: 196)
+                    } else {
+                        actionMenu(
+                            current: binding.single,
+                            allowFn: true,
+                            isDoubleSlot: false,
+                            onSelect: { action in
+                                controller.updateAction(for: key, slot: .single, action: action)
+                            },
+                            onStartRecord: {
+                                controller.startShortcutRecording(for: key, slot: .single)
+                            }
+                        )
+                        .frame(width: 196)
+                    }
+                }
+
+                HStack(spacing: 6) {
+                    Text("双击")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize()
+                    if isRecordingDouble {
+                        ShortcutRecorderInlineView {
+                            controller.cancelShortcutRecording()
+                        }
+                        .frame(width: 196)
+                    } else {
+                        actionMenu(
+                            current: binding.double,
+                            allowFn: false,
+                            isDoubleSlot: true,
+                            onSelect: { action in
+                                controller.updateAction(for: key, slot: .double, action: action)
+                            },
+                            onStartRecord: {
+                                controller.startShortcutRecording(for: key, slot: .double)
+                            }
+                        )
+                        .frame(width: 196)
+                        .disabled(binding.isFn)
+                        .opacity(binding.isFn ? 0.45 : 1.0)
+                    }
+                }
+
+                Spacer(minLength: 4)
+
+                Toggle(
+                    "长按连发",
+                    isOn: Binding(
+                        get: { binding.repeatOnHold },
+                        set: { controller.updateRepeat(for: key, enabled: $0) }
+                    )
+                )
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                .fixedSize()
+                .disabled(binding.isFn)
+                .opacity(binding.isFn ? 0.45 : 1.0)
             }
         }
-        .padding(14)
-        .frame(width: 260)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .frame(width: RemoteLayout.panelWidth - RemoteLayout.horizontalMargin * 2)
+        .glassEffect(.regular, in: .rect(cornerRadius: RemoteLayout.cardCornerRadius, style: .continuous))
         .onDisappear {
             controller.cancelShortcutRecording()
         }
@@ -159,6 +179,7 @@ struct KeyEditorPopover: View {
         } label: {
             HStack(spacing: 6) {
                 Text(current.displayTitle(isDoubleSlot: isDoubleSlot))
+                    .font(.system(size: 12))
                     .lineLimit(1)
                     .truncationMode(.tail)
                 Spacer(minLength: 4)

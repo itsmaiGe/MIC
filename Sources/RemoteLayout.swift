@@ -14,41 +14,43 @@ struct MappingGroup: Identifiable {
 }
 
 enum RemoteLayout {
-    // Stage & window metrics (24 + 208 + 40 + 136 + 40 + 208 + 24 = 680)
-    static let windowWidth: CGFloat = 680
-    static let stageHeight: CGFloat = 438
-    static let horizontalMargin: CGFloat = 24
-    static let columnWidth: CGFloat = 208
-    static let columnGap: CGFloat = 40
-    static let remoteWidth: CGFloat = 136
-    static let remoteVisibleHeight: CGFloat = 420
-    static let remoteBodyHeight: CGFloat = 560
-    static let remoteFadeHeight: CGFloat = 56
-    static let remoteTopY: CGFloat = 8
-    static let rowHeight: CGFloat = 44
+    // Panel & stage metrics (20 + 248 + 32 + 140 + 32 + 248 + 20 = 740)
+    static let panelWidth: CGFloat = 740
+    static let horizontalMargin: CGFloat = 20
+    static let columnWidth: CGFloat = 248
+    static let columnGap: CGFloat = 32
+    static let remoteWidth: CGFloat = 140
+    static let remoteHeight: CGFloat = 368
+    static let remoteTopY: CGFloat = 10
+    static let stageHeight: CGFloat = 388
+    static let rowHeight: CGFloat = 42
+
+    // Concentric corner radii (outer panel ~20 -> card 14 -> inner row/button 8)
+    static let cardCornerRadius: CGFloat = 14
+    static let innerCornerRadius: CGFloat = 8
 
     static let leftColumnX: CGFloat = horizontalMargin
     static let remoteX: CGFloat = horizontalMargin + columnWidth + columnGap
     static let rightColumnX: CGFloat = remoteX + remoteWidth + columnGap
 
-    // Remote local coordinates (origin = top-left of remote body)
-    static let dpadCenter = CGPoint(x: 68, y: 140)
-    static let dpadOuterDiameter: CGFloat = 108
-    static let dpadInnerDiameter: CGFloat = 50
-    static let okDiameter: CGFloat = 46
+    // Remote local coordinates (origin = top-left of 140x368 body)
+    static let dpadCenter = CGPoint(x: 70, y: 134)
+    static let dpadOuterDiameter: CGFloat = 106
+    static let dpadInnerDiameter: CGFloat = 48
+    static let okDiameter: CGFloat = 44
     static let roundButtonDiameter: CGFloat = 30
-    static let volumeRockerRect = CGRect(x: 83, y: 225, width: 30, height: 74)
+    static let volumeRockerRect = CGRect(x: 85, y: 217, width: 30, height: 72)
 
     static let leftGroups: [MappingGroup] = [
-        MappingGroup(id: "left-top", side: .left, topY: 18, keys: [.power]),
-        MappingGroup(id: "left-dpad", side: .left, topY: 96, keys: [.up, .left]),
-        MappingGroup(id: "left-lower", side: .left, topY: 218, keys: [.back, .home, .menu]),
+        MappingGroup(id: "left-top", side: .left, topY: 17, keys: [.power]),
+        MappingGroup(id: "left-dpad", side: .left, topY: 92, keys: [.up, .left]),
+        MappingGroup(id: "left-lower", side: .left, topY: 211, keys: [.back, .home, .menu]),
     ]
 
     static let rightGroups: [MappingGroup] = [
-        MappingGroup(id: "right-top", side: .right, topY: 18, keys: [.voice]),
-        MappingGroup(id: "right-dpad", side: .right, topY: 74, keys: [.ok, .right, .down]),
-        MappingGroup(id: "right-lower", side: .right, topY: 218, keys: [.volumeUp, .volumeDown, .tv]),
+        MappingGroup(id: "right-top", side: .right, topY: 17, keys: [.voice]),
+        MappingGroup(id: "right-dpad", side: .right, topY: 71, keys: [.ok, .right, .down]),
+        MappingGroup(id: "right-lower", side: .right, topY: 211, keys: [.volumeUp, .volumeDown, .tv]),
     ]
 
     static func groups(for side: MappingSide) -> [MappingGroup] {
@@ -64,26 +66,24 @@ enum RemoteLayout {
         }
     }
 
-    /// Button center in remote-local coordinates
     static func remoteButtonCenter(for key: RemoteKey) -> CGPoint {
         switch key {
-        case .power: return CGPoint(x: 38, y: 40)
-        case .voice: return CGPoint(x: 98, y: 40)
-        case .up: return CGPoint(x: 68, y: 100)
-        case .down: return CGPoint(x: 68, y: 180)
-        case .left: return CGPoint(x: 28, y: 140)
-        case .right: return CGPoint(x: 108, y: 140)
-        case .ok: return CGPoint(x: 68, y: 140)
-        case .back: return CGPoint(x: 38, y: 240)
-        case .home: return CGPoint(x: 38, y: 284)
-        case .menu: return CGPoint(x: 38, y: 328)
-        case .volumeUp: return CGPoint(x: 98, y: 243)
-        case .volumeDown: return CGPoint(x: 98, y: 281)
-        case .tv: return CGPoint(x: 98, y: 328)
+        case .power: return CGPoint(x: 40, y: 38)
+        case .voice: return CGPoint(x: 100, y: 38)
+        case .up: return CGPoint(x: 70, y: 96)
+        case .down: return CGPoint(x: 70, y: 172)
+        case .left: return CGPoint(x: 32, y: 134)
+        case .right: return CGPoint(x: 108, y: 134)
+        case .ok: return CGPoint(x: 70, y: 134)
+        case .back: return CGPoint(x: 40, y: 232)
+        case .home: return CGPoint(x: 40, y: 274)
+        case .menu: return CGPoint(x: 40, y: 316)
+        case .volumeUp: return CGPoint(x: 100, y: 235)
+        case .volumeDown: return CGPoint(x: 100, y: 271)
+        case .tv: return CGPoint(x: 100, y: 316)
         }
     }
 
-    /// Connector start point in stage coordinates (at the outer edge of the button facing its column)
     static func remoteAnchorPoint(for key: RemoteKey) -> CGPoint {
         let local = remoteButtonCenter(for: key)
         var x = remoteX + local.x
@@ -105,18 +105,15 @@ enum RemoteLayout {
             x += 10
             y += 4
         case .ok:
-            // Exits cleanly through the upper-right quadrant toward OK row above Right
-            x += 16
-            y -= 16
+            x += 15
+            y -= 15
         }
         return CGPoint(x: x, y: y)
     }
 
-    /// Connector end point in stage coordinates (inner edge of the key's row)
     static func rowAnchorPoint(for key: RemoteKey) -> CGPoint {
         let s = side(for: key)
-        let groups = Self.groups(for: s)
-        for group in groups {
+        for group in Self.groups(for: s) {
             if let idx = group.keys.firstIndex(of: key) {
                 let centerY = remoteTopY + group.topY + (CGFloat(idx) + 0.5) * rowHeight
                 let edgeX: CGFloat = (s == .left)
@@ -128,7 +125,6 @@ enum RemoteLayout {
         return CGPoint(x: remoteX, y: remoteTopY)
     }
 
-    /// SF Symbol representing this physical key in rows & editor header
     static func symbolName(for key: RemoteKey) -> String {
         switch key {
         case .power: return "power"

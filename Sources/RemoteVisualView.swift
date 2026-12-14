@@ -46,25 +46,23 @@ struct RemoteVisualView: View {
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            // Soft separation halo in Dark Mode
             if colorScheme == .dark {
-                RoundedRectangle(cornerRadius: 34, style: .continuous)
+                RoundedRectangle(cornerRadius: 30, style: .continuous)
                     .fill(Color.white.opacity(0.05))
-                    .frame(width: RemoteLayout.remoteWidth + 8, height: RemoteLayout.remoteVisibleHeight - 20)
-                    .blur(radius: 14)
-                    .offset(x: -4, y: 4)
+                    .frame(width: RemoteLayout.remoteWidth + 6, height: RemoteLayout.remoteHeight + 6)
+                    .blur(radius: 12)
+                    .offset(x: -3, y: -3)
             }
 
             remoteChassis
                 .drawingGroup()
                 .shadow(
-                    color: Color.black.opacity(colorScheme == .dark ? 0.45 : 0.28),
-                    radius: 18,
+                    color: Color.black.opacity(colorScheme == .dark ? 0.45 : 0.24),
+                    radius: 14,
                     x: 0,
-                    y: 10
+                    y: 8
                 )
 
-            // Interactive button layer on top of static chassis
             roundButton(.power, center: RemoteLayout.remoteButtonCenter(for: .power))
             roundButton(.voice, center: RemoteLayout.remoteButtonCenter(for: .voice))
 
@@ -86,7 +84,7 @@ struct RemoteVisualView: View {
 
             roundButton(.tv, center: RemoteLayout.remoteButtonCenter(for: .tv))
         }
-        .frame(width: RemoteLayout.remoteWidth, height: RemoteLayout.remoteVisibleHeight, alignment: .topLeading)
+        .frame(width: RemoteLayout.remoteWidth, height: RemoteLayout.remoteHeight, alignment: .topLeading)
         .opacity(isDimmed ? 0.52 : 1.0)
         .animation(.easeOut(duration: 0.2), value: isDimmed)
     }
@@ -94,68 +92,48 @@ struct RemoteVisualView: View {
     // MARK: - Chassis
 
     private var remoteChassis: some View {
-        let shape = RoundedRectangle(cornerRadius: 30, style: .continuous)
-        return ZStack(alignment: .top) {
-            shape
-                .fill(
+        let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
+        return shape
+            .fill(
+                LinearGradient(
+                    colors: [
+                        Color(white: 0.24),
+                        Color(white: 0.16),
+                        Color(white: 0.12),
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            )
+            .overlay(
+                shape.fill(
                     LinearGradient(
                         colors: [
-                            Color(white: 0.24),
-                            Color(white: 0.16),
-                            Color(white: 0.12),
+                            Color.black.opacity(0.24),
+                            Color.white.opacity(0.05),
+                            Color.clear,
+                            Color.black.opacity(0.24),
+                        ],
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    )
+                )
+            )
+            .overlay(
+                shape.strokeBorder(
+                    LinearGradient(
+                        colors: [
+                            Color.white.opacity(colorScheme == .dark ? 0.34 : 0.24),
+                            Color.white.opacity(colorScheme == .dark ? 0.12 : 0.06),
+                            Color.black.opacity(0.38),
                         ],
                         startPoint: .top,
                         endPoint: .bottom
-                    )
-                )
-                .overlay(
-                    // Subtle cylindrical curvature shading left-to-right
-                    shape.fill(
-                        LinearGradient(
-                            colors: [
-                                Color.black.opacity(0.24),
-                                Color.white.opacity(0.05),
-                                Color.clear,
-                                Color.black.opacity(0.24),
-                            ],
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        )
-                    )
-                )
-                .overlay(
-                    // Specular top-bright / bottom-dim rim
-                    shape.strokeBorder(
-                        LinearGradient(
-                            colors: [
-                                Color.white.opacity(colorScheme == .dark ? 0.34 : 0.24),
-                                Color.white.opacity(colorScheme == .dark ? 0.12 : 0.06),
-                                Color.black.opacity(0.35),
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        ),
-                        lineWidth: 1
-                    )
-                )
-                .frame(width: RemoteLayout.remoteWidth, height: RemoteLayout.remoteBodyHeight)
-        }
-        .frame(width: RemoteLayout.remoteWidth, height: RemoteLayout.remoteVisibleHeight, alignment: .top)
-        .clipped()
-        .mask(
-            LinearGradient(
-                stops: [
-                    .init(color: .black, location: 0.0),
-                    .init(
-                        color: .black,
-                        location: (RemoteLayout.remoteVisibleHeight - RemoteLayout.remoteFadeHeight) / RemoteLayout.remoteVisibleHeight
                     ),
-                    .init(color: .clear, location: 1.0),
-                ],
-                startPoint: .top,
-                endPoint: .bottom
+                    lineWidth: 1
+                )
             )
-        )
+            .frame(width: RemoteLayout.remoteWidth, height: RemoteLayout.remoteHeight)
     }
 
     // MARK: - Round Button
@@ -170,12 +148,10 @@ struct RemoteVisualView: View {
             onSelectKey(key)
         } label: {
             ZStack {
-                // Subtle outer recess
                 Circle()
                     .fill(Color.black.opacity(0.45))
                     .frame(width: size + 2, height: size + 2)
 
-                // Tactile convex cap
                 Circle()
                     .fill(
                         RadialGradient(
@@ -223,7 +199,7 @@ struct RemoteVisualView: View {
             )
             .scaleEffect(pressed ? 0.94 : 1.0)
             .animation(.easeOut(duration: pressed ? 0.1 : 0.22), value: pressed)
-            .animation(.easeOut(duration: 0.15), value: selected)
+            .animation(.easeOut(duration: 0.14), value: selected)
             .animation(.easeOut(duration: 0.12), value: hovered)
         }
         .buttonStyle(.plain)
@@ -260,12 +236,10 @@ struct RemoteVisualView: View {
         let tilt = dpadTilt
 
         return ZStack {
-            // Outer recessed groove
             Circle()
                 .fill(Color.black.opacity(0.55))
                 .frame(width: outer + 4, height: outer + 4)
 
-            // Continuous matte frosted ring
             Circle()
                 .fill(
                     AngularGradient(
@@ -298,13 +272,11 @@ struct RemoteVisualView: View {
                         )
                 )
 
-            // 4 interactive directional sectors
-            dpadSector(.up, start: .degrees(-135), end: .degrees(-45), dotOffset: CGSize(width: 0, height: -39))
-            dpadSector(.right, start: .degrees(-45), end: .degrees(45), dotOffset: CGSize(width: 39, height: 0))
-            dpadSector(.down, start: .degrees(45), end: .degrees(135), dotOffset: CGSize(width: 0, height: 39))
-            dpadSector(.left, start: .degrees(135), end: .degrees(225), dotOffset: CGSize(width: -39, height: 0))
+            dpadSector(.up, start: .degrees(-135), end: .degrees(-45), dotOffset: CGSize(width: 0, height: -38))
+            dpadSector(.right, start: .degrees(-45), end: .degrees(45), dotOffset: CGSize(width: 38, height: 0))
+            dpadSector(.down, start: .degrees(45), end: .degrees(135), dotOffset: CGSize(width: 0, height: 38))
+            dpadSector(.left, start: .degrees(135), end: .degrees(225), dotOffset: CGSize(width: -38, height: 0))
 
-            // 2pt dark seam around OK center
             Circle()
                 .fill(Color.black.opacity(0.7))
                 .frame(width: inner, height: inner)
@@ -477,7 +449,6 @@ struct RemoteVisualView: View {
                 .frame(width: w, height: h)
                 .overlay(
                     VStack(spacing: 0) {
-                        // Upper half: Volume +
                         ZStack {
                             Rectangle()
                                 .fill(
@@ -502,7 +473,6 @@ struct RemoteVisualView: View {
                             }
                         }
 
-                        // Lower half: Volume -
                         ZStack {
                             Rectangle()
                                 .fill(

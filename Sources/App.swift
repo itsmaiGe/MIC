@@ -77,6 +77,10 @@ final class AppController {
 
     // MARK: - User Actions
 
+    func quitApp() {
+        NSApp.terminate(nil)
+    }
+
     func togglePause() {
         model.isPaused.toggle()
         gesture.cancelAll()
@@ -98,6 +102,7 @@ final class AppController {
             closeEditor()
         } else {
             cancelShortcutRecording()
+            ui.showResetAllConfirmation = false
             ui.editingKey = key
         }
     }
@@ -142,6 +147,7 @@ final class AppController {
 
     func resetToDefaults() {
         cancelShortcutRecording()
+        ui.showResetAllConfirmation = false
         applyUpdatedConfig(.defaults)
     }
 
@@ -151,6 +157,7 @@ final class AppController {
 
     func startShortcutRecording(for key: RemoteKey, slot: BindingSlot) {
         gesture.cancelAll()
+        NSApp.activate(ignoringOtherApps: true)
         let target = RecorderTarget(key: key, slot: slot)
         model.recorderTarget = target
         recorder.start(
@@ -326,7 +333,6 @@ final class AppLifecycleDelegate: NSObject, NSApplicationDelegate {
 @main
 struct MICApp: App {
     @NSApplicationDelegateAdaptor(AppLifecycleDelegate.self) private var appDelegate
-    @Environment(\.openWindow) private var openWindow
 
     let controller = AppController.shared
 
@@ -336,25 +342,7 @@ struct MICApp: App {
 
     var body: some Scene {
         MenuBarExtra {
-            Text(controller.model.menuStatusLine)
-            Divider()
-            Button(controller.model.isPaused ? "恢复映射" : "暂停映射") {
-                controller.togglePause()
-            }
-            Button("设置…") {
-                openWindow(id: "settings")
-                DispatchQueue.main.async {
-                    NSApp.activate(ignoringOtherApps: true)
-                    if let win = NSApp.windows.first(where: { $0.identifier?.rawValue == "settings" || $0.title == "MIC" }) {
-                        win.makeKeyAndOrderFront(nil)
-                    }
-                }
-                controller.onMenuOrWindowOpened()
-            }
-            Divider()
-            Button("退出") {
-                NSApp.terminate(nil)
-            }
+            SettingsView(controller: controller)
         } label: {
             HStack(spacing: 3) {
                 Image(systemName: "av.remote")
@@ -365,13 +353,6 @@ struct MICApp: App {
                 }
             }
         }
-        .menuBarExtraStyle(.menu)
-
-        Window("MIC", id: "settings") {
-            SettingsView(controller: controller)
-                .containerBackground(.thinMaterial, for: .window)
-        }
-        .windowResizability(.contentSize)
-        .windowBackgroundDragBehavior(.enabled)
+        .menuBarExtraStyle(.window)
     }
 }
