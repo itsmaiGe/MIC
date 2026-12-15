@@ -85,11 +85,18 @@ struct SettingsView: View {
         let shouldBlurRemote = hasModalOverlay || isDockMoreOpen
         let hasDropdown = (ui.activeDropdown != nil)
         let focusAnim: Animation = reduceMotion
-            ? .easeOut(duration: 0.16)
-            : .spring(response: 0.44, dampingFraction: 0.86)
+            ? .easeOut(duration: 0.14)
+            : .spring(response: 0.34, dampingFraction: 0.86)
         let fastAnim: Animation = reduceMotion
             ? .easeOut(duration: 0.12)
-            : .easeInOut(duration: 0.18)
+            : .easeInOut(duration: 0.16)
+        let stageSize = RemoteLayout.stageSize(isCanvasExpanded: ui.isCanvasExpanded)
+        let targetCenter = RemoteLayout.remoteCenter(isCanvasExpanded: ui.isCanvasExpanded)
+        let tilt = reduceMotion ? (pitch: 0.0, yaw: 0.0, roll: 0.0) : RemoteLayout.focusTilt(for: ui.editingKey)
+        let focusAnchor = UnitPoint(
+            x: targetCenter.x / stageSize.width,
+            y: targetCenter.y / stageSize.height
+        )
 
         ZStack(alignment: .topLeading) {
             // Window-level empty-space click handler:
@@ -109,15 +116,7 @@ struct SettingsView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            // Full-width borderless transparent stage: whole remote 1.10x 3D tilt, ZERO fade mask!
-            let stageWidth = isFocused ? RemoteLayout.focusWidth : RemoteLayout.overviewWidth
-            let tilt = reduceMotion ? (pitch: 0.0, yaw: 0.0, roll: 0.0) : RemoteLayout.focusTilt(for: ui.editingKey)
-            let targetCenter = RemoteLayout.remoteCenter(for: ui.editingKey)
-            let focusAnchor = UnitPoint(
-                x: targetCenter.x / stageWidth,
-                y: targetCenter.y / RemoteLayout.panelHeight
-            )
-
+            // Full-width borderless transparent stage: whole remote 1.46x close-up + 3D tilt, ZERO fade mask!
             RemoteVisualView(
                 pressedKeys: model.pressedKeys,
                 editingKey: ui.editingKey,
@@ -126,7 +125,8 @@ struct SettingsView: View {
             )
             .scaleEffect(isFocused ? RemoteLayout.focusZoomScale : 1.0)
             .position(targetCenter)
-            .frame(width: stageWidth, height: RemoteLayout.panelHeight)
+            .offset(ui.canvasShiftCompensation)
+            .frame(width: stageSize.width, height: stageSize.height)
             .modifier(
                 PerspectiveTiltEffect(
                     yaw: tilt.yaw,
@@ -137,10 +137,13 @@ struct SettingsView: View {
             )
             .blur(radius: shouldBlurRemote ? 7 : 0)
             .opacity(shouldBlurRemote ? 0.22 : 1.0)
+            .animation(focusAnim, value: ui.editingKey)
+            .animation(fastAnim, value: shouldBlurRemote)
 
             // Native AppKit remote interaction layer (exact inverse-3D hit test + performDrag)
             RemoteInteractionOverlay(
                 editingKey: ui.editingKey,
+                isCanvasExpanded: ui.isCanvasExpanded,
                 reduceMotion: reduceMotion,
                 isEnabled: !hasModalOverlay && !isDockMoreOpen,
                 suppressHover: hasModalOverlay || hasDropdown,
@@ -148,31 +151,32 @@ struct SettingsView: View {
                 onSelectKey: { controller.selectKey($0) },
                 onWindowDragged: { controller.markWindowManuallyDragged() }
             )
-            .frame(width: stageWidth, height: RemoteLayout.panelHeight)
+            .frame(width: stageSize.width, height: stageSize.height)
 
-            // Unified Bottom Liquid Glass Floating Dock
+            // Unified Bottom Liquid Glass Floating Dock (pixel-locked below remote center during collapse)
             if !isFocused && !hasModalOverlay {
-                VStack(spacing: 0) {
-                    Spacer(minLength: 0)
-                    bottomFloatingDock(model: model, ui: ui)
-                        .padding(.bottom, 26)
-                }
-                .frame(width: RemoteLayout.overviewWidth, height: RemoteLayout.panelHeight)
-                .transition(.opacity.combined(with: .offset(y: 6)))
-                .animation(fastAnim, value: ui.hoveredKey)
+                bottomFloatingDock(model: model, ui: ui)
+                    .position(
+                        x: targetCenter.x,
+                        y: targetCenter.y + RemoteLayout.dockOffsetBelowRemoteCenter
+                    )
+                    .offset(ui.canvasShiftCompensation)
+                    .transition(.opacity.combined(with: .offset(y: 6)))
+                    .animation(fastAnim, value: ui.hoveredKey)
             }
 
-            // Right-Side Liquid Glass Key Editor Card (Focus mode)
+            // Right-Side Liquid Glass Key Editor Card (Focus mode, vertically tracks the clicked key)
             if let editingKey = ui.editingKey {
                 KeyFocusEditorCard(key: editingKey, controller: controller)
                     .position(
                         x: RemoteLayout.focusEditorCenterX,
-                        y: RemoteLayout.focusSpotlightY
+                        y: RemoteLayout.focusEditorCenterY(for: editingKey)
                     )
                     .transition(.asymmetric(
-                        insertion: .opacity.combined(with: .offset(x: 16)),
-                        removal: .opacity.combined(with: .offset(x: 10))
+                        insertion: .opacity.combined(with: .offset(x: 12)),
+                        removal: .opacity
                     ))
+                    .animation(focusAnim, value: editingKey)
             }
 
             // Pure Untinted Liquid Glass Dock More Menu (Remote behind softens into bokeh, zero glass-on-glass)
@@ -180,18 +184,15 @@ struct SettingsView: View {
                 FirstClickHitButton(cornerRadius: 0, hoverAlpha: 0.0) {
                     ui.closeDropdown()
                 }
-                .frame(width: RemoteLayout.overviewWidth, height: RemoteLayout.panelHeight)
+                .frame(width: stageSize.width, height: stageSize.height)
 
+                let menuBottomY = targetCenter.y + RemoteLayout.dockOffsetBelowRemoteCenter - 24
                 VStack(spacing: 0) {
                     Spacer(minLength: 0)
-                    HStack {
-                        Spacer(minLength: 0)
-                        dockMoreFloatingMenu(model: model, ui: ui)
-                        Spacer(minLength: 0)
-                    }
-                    .padding(.bottom, 64)
+                    dockMoreFloatingMenu(model: model, ui: ui)
                 }
-                .frame(width: RemoteLayout.overviewWidth, height: RemoteLayout.panelHeight)
+                .frame(width: 180, height: menuBottomY)
+                .position(x: targetCenter.x, y: menuBottomY / 2)
                 .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .bottom)))
             }
 
@@ -204,22 +205,22 @@ struct SettingsView: View {
                         controller.dismissPermissionSheet()
                     }
                 }
-                .frame(width: RemoteLayout.overviewWidth, height: RemoteLayout.panelHeight)
+                .frame(width: stageSize.width, height: stageSize.height)
 
                 if ui.showResetAllConfirmation {
                     resetConfirmationCard(ui: ui)
-                        .position(x: RemoteLayout.overviewWidth / 2, y: RemoteLayout.panelHeight / 2)
+                        .position(targetCenter)
                         .transition(.opacity.combined(with: .scale(scale: 0.96)))
                 } else if ui.showPermissionSheet && model.shouldShowPermissionBanner {
                     permissionChecklistCard(model: model)
-                        .position(x: RemoteLayout.overviewWidth / 2, y: RemoteLayout.panelHeight / 2)
+                        .position(targetCenter)
                         .transition(.opacity.combined(with: .scale(scale: 0.96)))
                 }
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .frame(width: stageSize.width, height: stageSize.height, alignment: .topLeading)
         .clipped()
-        .animation(focusAnim, value: ui.editingKey)
+        .animation(focusAnim, value: isFocused)
         .animation(fastAnim, value: hasModalOverlay)
         .animation(fastAnim, value: ui.activeDropdown)
         .animation(fastAnim, value: ui.activeSubmenu)

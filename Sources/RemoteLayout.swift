@@ -3,10 +3,11 @@ import CoreGraphics
 import QuartzCore
 
 enum RemoteLayout {
-    // Borderless transparent floating canvas (zero visible frame, generous shadow & 3D tilt room)
+    // Borderless transparent floating canvas (zero visible frame, generous shadow & 3D close-up room)
     static let overviewWidth: CGFloat = 264
-    static let focusWidth: CGFloat = 442
-    static let panelHeight: CGFloat = 478
+    static let overviewHeight: CGFloat = 478
+    static let focusWidth: CGFloat = 500
+    static let focusHeight: CGFloat = 620
 
     static let remoteWidth: CGFloat = 140
     static let remoteHeight: CGFloat = 368
@@ -16,12 +17,12 @@ enum RemoteLayout {
     // Bottom floating dock dimensions (steady width prevents abrupt jump on hover)
     static let dockWidth: CGFloat = 154
     static let dockHeight: CGFloat = 32
+    static let dockOffsetBelowRemoteCenter: CGFloat = 216
 
-    // Whole-remote gentle 3D tilt focus (1.10x = 154x405 -> 100% intact, ZERO cropping, ZERO fade mask)
-    static let focusZoomScale: CGFloat = 1.10
+    // Whole-remote close-up 3D spotlight (1.46x = 204x537, >2.1x area, 100% intact, ZERO fade mask)
+    static let focusZoomScale: CGFloat = 1.46
     static let focusEditorWidth: CGFloat = 168
-    static let focusEditorTrailingMargin: CGFloat = 30
-    static let focusSpotlightY: CGFloat = 239
+    static let focusEditorTrailingMargin: CGFloat = 34
 
     // Concentric Liquid Glass radii
     static let cardCornerRadius: CGFloat = 18
@@ -32,13 +33,30 @@ enum RemoteLayout {
         y: remoteTopY + remoteHeight / 2
     )
 
-    static let remoteFocusCenter = CGPoint(
-        x: overviewWidth / 2,
-        y: focusSpotlightY
+    static let remoteExpandedCenter = CGPoint(
+        x: 152,
+        y: focusHeight / 2
     )
 
     static var focusEditorCenterX: CGFloat {
         focusWidth - focusEditorTrailingMargin - focusEditorWidth / 2
+    }
+
+    static func stageSize(isCanvasExpanded: Bool) -> CGSize {
+        isCanvasExpanded
+            ? CGSize(width: focusWidth, height: focusHeight)
+            : CGSize(width: overviewWidth, height: overviewHeight)
+    }
+
+    static func remoteCenter(isCanvasExpanded: Bool) -> CGPoint {
+        isCanvasExpanded ? remoteExpandedCenter : remoteOverviewCenter
+    }
+
+    /// 编辑卡片垂直跟随当前点击按键的放大位置（并限制在安全范围内，确保下拉菜单永不裁切）
+    static func focusEditorCenterY(for key: RemoteKey) -> CGFloat {
+        let localY = remoteButtonCenter(for: key).y
+        let zoomedY = remoteExpandedCenter.y + (localY - remoteHeight / 2) * focusZoomScale
+        return min(max(zoomedY, 180), focusHeight - 180)
     }
 
     // Remote local coordinates (origin = top-left of 140x368 body)
@@ -70,28 +88,24 @@ enum RemoteLayout {
         }
     }
 
-    /// 整机悬浮 3D 侧倾视角（单位：度）：随点击按键自然朝向该键微倾
+    /// 整机放大特写 3D 侧倾视角（单位：度）：随点击按键自然朝向该键微倾
     static func focusTilt(for key: RemoteKey?) -> (pitch: Double, yaw: Double, roll: Double) {
         guard let key else { return (0, 0, 0) }
         switch key {
-        case .power:      return (9, 17, -2.4)
-        case .voice:      return (9, -17, 2.4)
-        case .up:         return (12, 8, -1.2)
-        case .down:       return (-11, -8, 1.2)
-        case .left:       return (4, 18, -1.6)
-        case .right:      return (4, -18, 1.6)
-        case .ok:         return (7, 12, -1.2)
-        case .back:       return (-5, 17, -1.8)
-        case .home:       return (-7, 17, -1.8)
-        case .menu:       return (-9, 17, -2.0)
-        case .volumeUp:   return (-5, -18, 2.0)
-        case .volumeDown: return (-7, -18, 2.0)
-        case .tv:         return (-9, -17, 2.0)
+        case .power:      return (10, 18, -2.2)
+        case .voice:      return (10, -18, 2.2)
+        case .up:         return (12, 9, -1.2)
+        case .down:       return (-11, -9, 1.2)
+        case .left:       return (4, 19, -1.6)
+        case .right:      return (4, -19, 1.6)
+        case .ok:         return (7, 13, -1.2)
+        case .back:       return (-5, 18, -1.8)
+        case .home:       return (-7, 18, -1.8)
+        case .menu:       return (-9, 18, -2.0)
+        case .volumeUp:   return (-5, -19, 2.0)
+        case .volumeDown: return (-7, -19, 2.0)
+        case .tv:         return (-9, -18, 2.0)
         }
-    }
-
-    static func remoteCenter(for editingKey: RemoteKey?) -> CGPoint {
-        editingKey == nil ? remoteOverviewCenter : remoteFocusCenter
     }
 
     /// 统一的 3D 透视变换矩阵（绘制层与 AppKit 命中层共享同一真相源）
@@ -100,7 +114,7 @@ enum RemoteLayout {
             return CATransform3DIdentity
         }
         var rot = CATransform3DIdentity
-        rot.m34 = -1.0 / 620.0
+        rot.m34 = -1.0 / 680.0
         rot = CATransform3DRotate(rot, CGFloat(yaw * .pi / 180.0), 0, 1, 0)
         rot = CATransform3DRotate(rot, CGFloat(pitch * .pi / 180.0), 1, 0, 0)
         rot = CATransform3DRotate(rot, CGFloat(roll * .pi / 180.0), 0, 0, 1)
@@ -114,10 +128,11 @@ enum RemoteLayout {
     static func remoteLocalPoint(
         fromStagePoint stagePoint: CGPoint,
         editingKey: RemoteKey?,
+        isCanvasExpanded: Bool,
         reduceMotion: Bool
     ) -> CGPoint? {
         let isFocused = (editingKey != nil)
-        let center = remoteCenter(for: editingKey)
+        let center = remoteCenter(isCanvasExpanded: isCanvasExpanded)
         let scale: CGFloat = isFocused ? focusZoomScale : 1.0
 
         var unprojected = stagePoint

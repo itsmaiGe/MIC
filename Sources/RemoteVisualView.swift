@@ -48,6 +48,7 @@ struct PerspectiveTiltEffect: GeometryEffect {
 
 struct RemoteInteractionOverlay: NSViewRepresentable {
     let editingKey: RemoteKey?
+    let isCanvasExpanded: Bool
     let reduceMotion: Bool
     let isEnabled: Bool
     let suppressHover: Bool
@@ -63,6 +64,7 @@ struct RemoteInteractionOverlay: NSViewRepresentable {
 
     func updateNSView(_ nsView: RemoteInteractionNSView, context: Context) {
         nsView.editingKey = editingKey
+        nsView.isCanvasExpanded = isCanvasExpanded
         nsView.reduceMotion = reduceMotion
         nsView.isInteractionEnabled = isEnabled
         nsView.suppressHover = suppressHover
@@ -79,6 +81,7 @@ struct RemoteInteractionOverlay: NSViewRepresentable {
 
 final class RemoteInteractionNSView: NSView {
     var editingKey: RemoteKey?
+    var isCanvasExpanded: Bool = false
     var reduceMotion: Bool = false
     var isInteractionEnabled: Bool = true
     var suppressHover: Bool = false
@@ -118,6 +121,7 @@ final class RemoteInteractionNSView: NSView {
         guard let remotePt = RemoteLayout.remoteLocalPoint(
             fromStagePoint: localInSelf,
             editingKey: editingKey,
+            isCanvasExpanded: isCanvasExpanded,
             reduceMotion: reduceMotion
         ) else {
             return nil
@@ -143,6 +147,7 @@ final class RemoteInteractionNSView: NSView {
         guard let remotePt = RemoteLayout.remoteLocalPoint(
             fromStagePoint: stagePt,
             editingKey: editingKey,
+            isCanvasExpanded: isCanvasExpanded,
             reduceMotion: reduceMotion
         ), RemoteLayout.isInsideRemoteBody(remotePt) else {
             return nil
@@ -247,106 +252,108 @@ struct RemoteVisualView: View {
 
     var body: some View {
         let sideOffset = focusSideOffset
-        let padX: CGFloat = 28
-        let padY: CGFloat = 28
+        let supersample: CGFloat = 1.5
 
-        ZStack(alignment: .topLeading) {
-            if abs(sideOffset.width) > 0.2 || abs(sideOffset.height) > 0.2 {
-                sideThicknessExtrusion(offset: sideOffset)
-                    .offset(x: padX, y: padY)
-            }
-
-            remoteChassis
+        ZStack {
+            // 轻量 GPU 侧壁厚度层 + 阴影：置于静态 Metal 纹理之外，缩放/3D 旋转期间零离屏重绘
+            sideThicknessExtrusion(offset: sideOffset)
                 .shadow(
-                    color: Color.black.opacity(colorScheme == .dark ? 0.46 : 0.22),
-                    radius: editingKey != nil ? 16 : 12,
+                    color: Color.black.opacity(colorScheme == .dark ? 0.44 : 0.22),
+                    radius: editingKey != nil ? 14 : 10,
                     x: sideOffset.width * 0.55,
-                    y: editingKey != nil ? 10 : 7
+                    y: editingKey != nil ? 9 : 6
                 )
-                .offset(x: padX, y: padY)
 
+            // 1.5x Retina 静态离屏机身+按键平面：仅在按键态切换时单次光栅化，缩放动画全程纯 GPU 120Hz 合成
             ZStack(alignment: .topLeading) {
-                roundButtonArtwork(.power, center: RemoteLayout.remoteButtonCenter(for: .power))
-                roundButtonArtwork(.voice, center: RemoteLayout.remoteButtonCenter(for: .voice))
+                remoteChassis
 
-                ZStack {
-                    wheelArtwork
-                    okArtwork
+                ZStack(alignment: .topLeading) {
+                    roundButtonArtwork(.power, center: RemoteLayout.remoteButtonCenter(for: .power))
+                    roundButtonArtwork(.voice, center: RemoteLayout.remoteButtonCenter(for: .voice))
+
+                    ZStack {
+                        wheelArtwork
+                        okArtwork
+                    }
+                    .frame(width: RemoteLayout.dpadFrameSize, height: RemoteLayout.dpadFrameSize)
+                    .position(RemoteLayout.dpadCenter)
+
+                    roundButtonArtwork(.back, center: RemoteLayout.remoteButtonCenter(for: .back))
+                    roundButtonArtwork(.home, center: RemoteLayout.remoteButtonCenter(for: .home))
+                    roundButtonArtwork(.menu, center: RemoteLayout.remoteButtonCenter(for: .menu))
+
+                    volumeRockerArtwork
+                        .position(
+                            x: RemoteLayout.volumeRockerRect.midX,
+                            y: RemoteLayout.volumeRockerRect.midY
+                        )
+
+                    roundButtonArtwork(.tv, center: RemoteLayout.remoteButtonCenter(for: .tv))
                 }
-                .frame(width: RemoteLayout.dpadFrameSize, height: RemoteLayout.dpadFrameSize)
-                .position(RemoteLayout.dpadCenter)
-
-                roundButtonArtwork(.back, center: RemoteLayout.remoteButtonCenter(for: .back))
-                roundButtonArtwork(.home, center: RemoteLayout.remoteButtonCenter(for: .home))
-                roundButtonArtwork(.menu, center: RemoteLayout.remoteButtonCenter(for: .menu))
-
-                volumeRockerArtwork
-                    .position(
-                        x: RemoteLayout.volumeRockerRect.midX,
-                        y: RemoteLayout.volumeRockerRect.midY
-                    )
-
-                roundButtonArtwork(.tv, center: RemoteLayout.remoteButtonCenter(for: .tv))
+                .frame(width: RemoteLayout.remoteWidth, height: RemoteLayout.remoteHeight, alignment: .topLeading)
             }
             .frame(width: RemoteLayout.remoteWidth, height: RemoteLayout.remoteHeight, alignment: .topLeading)
-            .offset(x: padX, y: padY)
+            .scaleEffect(supersample)
+            .frame(
+                width: RemoteLayout.remoteWidth * supersample,
+                height: RemoteLayout.remoteHeight * supersample
+            )
+            .drawingGroup(opaque: false)
+            .transaction { $0.animation = nil }
+            .scaleEffect(1.0 / supersample)
+            .frame(width: RemoteLayout.remoteWidth, height: RemoteLayout.remoteHeight)
         }
-        .frame(
-            width: RemoteLayout.remoteWidth + padX * 2,
-            height: RemoteLayout.remoteHeight + padY * 2,
-            alignment: .topLeading
-        )
-        .scaleEffect(2.0)
-        .frame(
-            width: (RemoteLayout.remoteWidth + padX * 2) * 2,
-            height: (RemoteLayout.remoteHeight + padY * 2) * 2
-        )
-        .drawingGroup(opaque: false)
-        .scaleEffect(0.5)
         .frame(width: RemoteLayout.remoteWidth, height: RemoteLayout.remoteHeight)
         .opacity(isDimmed ? 0.72 : 1.0)
         .animation(.easeOut(duration: 0.18), value: isDimmed)
         .allowsHitTesting(false)
     }
 
-    // MARK: - Side Thickness Extrusion
+    // MARK: - Lightweight Sculpted Side Thickness Extrusion (2-Layer GPU)
 
     private func sideThicknessExtrusion(offset: CGSize) -> some View {
         let shape = RoundedRectangle(cornerRadius: RemoteLayout.remoteCornerRadius, style: .continuous)
         let isLeftSideExposed = offset.width < 0
+        let hasThickness = abs(offset.width) > 0.2 || abs(offset.height) > 0.2
         return ZStack {
-            ForEach([1.0, 0.86, 0.72, 0.58, 0.44, 0.30, 0.16], id: \.self) { t in
-                shape
-                    .fill(
-                        LinearGradient(
-                            colors: [
-                                Color(white: 0.33),
-                                Color(white: 0.21),
-                                Color(white: 0.14),
-                                Color(white: 0.23),
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
+            shape
+                .fill(
+                    LinearGradient(
+                        colors: [
+                            Color(white: 0.30),
+                            Color(white: 0.19),
+                            Color(white: 0.13),
+                            Color(white: 0.21),
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
                     )
-                    .overlay {
-                        if t > 0.95 {
-                            shape.strokeBorder(
-                                LinearGradient(
-                                    colors: [
-                                        Color.white.opacity(0.32),
-                                        Color.white.opacity(0.08),
-                                        Color.black.opacity(0.42),
-                                    ],
-                                    startPoint: isLeftSideExposed ? .leading : .trailing,
-                                    endPoint: isLeftSideExposed ? .trailing : .leading
-                                ),
-                                lineWidth: 0.9
-                            )
-                        }
+                )
+                .overlay {
+                    if hasThickness {
+                        shape.strokeBorder(
+                            LinearGradient(
+                                colors: [
+                                    Color.white.opacity(0.32),
+                                    Color.white.opacity(0.08),
+                                    Color.black.opacity(0.42),
+                                ],
+                                startPoint: isLeftSideExposed ? .leading : .trailing,
+                                endPoint: isLeftSideExposed ? .trailing : .leading
+                            ),
+                            lineWidth: 0.9
+                        )
                     }
+                }
+                .frame(width: RemoteLayout.remoteWidth, height: RemoteLayout.remoteHeight)
+                .offset(x: offset.width, y: offset.height)
+
+            if hasThickness {
+                shape
+                    .fill(Color(white: 0.17))
                     .frame(width: RemoteLayout.remoteWidth, height: RemoteLayout.remoteHeight)
-                    .offset(x: offset.width * t, y: offset.height * t)
+                    .offset(x: offset.width * 0.5, y: offset.height * 0.5)
             }
         }
     }

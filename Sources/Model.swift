@@ -515,6 +515,8 @@ enum ActionMenuSubmenu: Equatable {
 final class UIState {
     var hoveredKey: RemoteKey?
     var editingKey: RemoteKey?
+    var isCanvasExpanded: Bool = false
+    var canvasShiftCompensation: CGSize = .zero
     var showResetAllConfirmation: Bool = false
     var showPermissionSheet: Bool = false
     var hasDismissedPermissionPromptThisSession: Bool = false
@@ -529,6 +531,8 @@ final class UIState {
     func resetTransient() {
         hoveredKey = nil
         editingKey = nil
+        isCanvasExpanded = false
+        canvasShiftCompensation = .zero
         showResetAllConfirmation = false
         showPermissionSheet = false
         activeDropdown = nil

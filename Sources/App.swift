@@ -34,8 +34,8 @@ final class AppController: NSObject, NSWindowDelegate {
     private var mainWindow: NSWindow?
     private var hostingController: NSHostingController<AnyView>?
     private var hasPositionedWindow = false
-    private var preExpandOriginX: CGFloat?
-    private var clampedExpandOriginX: CGFloat?
+    private var savedOverviewOrigin: NSPoint?
+    private var transitionGeneration: UInt64 = 0
     private var appObservers: [NSObjectProtocol] = []
     private var permissionPollTimer: Timer?
     private var activeMappingGeneration: UInt64 = 0
@@ -230,14 +230,13 @@ final class AppController: NSObject, NSWindowDelegate {
     }
 
     func markWindowManuallyDragged() {
-        preExpandOriginX = nil
-        clampedExpandOriginX = nil
+        savedOverviewOrigin = nil
         hasPositionedWindow = true
     }
 
     func showMainWindow() {
         let window = ensureMainWindow()
-        syncWindowSize(animated: false)
+        resetWindowToOverviewImmediately()
         if !hasPositionedWindow || !isWindowOnAnyVisibleScreen(window) {
             positionWindowNearStatusItem(window)
             hasPositionedWindow = true
@@ -284,7 +283,7 @@ final class AppController: NSObject, NSWindowDelegate {
         hosting.safeAreaRegions = []
         hosting.sizingOptions = []
 
-        let initialSize = NSSize(width: RemoteLayout.overviewWidth, height: RemoteLayout.panelHeight)
+        let initialSize = NSSize(width: RemoteLayout.overviewWidth, height: RemoteLayout.overviewHeight)
         let window = FloatingRemoteWindow(
             contentRect: NSRect(origin: .zero, size: initialSize),
             styleMask: [.borderless],
@@ -310,58 +309,127 @@ final class AppController: NSObject, NSWindowDelegate {
         return window
     }
 
-    /// 立式总览（276×464）与按键特写（548×464）之间平滑横展/收拢，左上角原生红绿灯保持不动
-    func syncWindowSize(animated: Bool = true) {
-        guard let window = mainWindow else { return }
-        let isFocused = (ui.editingKey != nil)
-        let targetContentSize = NSSize(
-            width: isFocused ? RemoteLayout.focusWidth : RemoteLayout.overviewWidth,
-            height: RemoteLayout.panelHeight
-        )
-        let targetFrameSize = window.frameRect(forContentRect: NSRect(origin: .zero, size: targetContentSize)).size
-        var newFrame = window.frame
-        let topY = newFrame.maxY
-        newFrame.size = targetFrameSize
-        newFrame.origin.y = topY - targetFrameSize.height
+    /// 零卡顿两阶段画布切换：先在单帧内瞬时扩充透明画布（保持遥控器屏幕像素零位移），
+    /// 再完全交给 SwiftUI GPU 合成 120Hz 丝滑放大特写与 3D 侧倾动画（绝不调用 window.animator().setFrame）
+    private func expandCanvasAndFocus(_ key: RemoteKey) {
+        transitionGeneration &+= 1
+        let gen = transitionGeneration
 
-        if isFocused {
-            let currentOriginX = window.frame.origin.x
-            if let screen = window.screen ?? NSScreen.main {
-                let visible = screen.visibleFrame
-                if newFrame.maxX > visible.maxX - 12 {
-                    let clampedX = max(visible.minX + 12, visible.maxX - 12 - newFrame.width)
-                    if preExpandOriginX == nil {
-                        preExpandOriginX = currentOriginX
-                    }
-                    clampedExpandOriginX = clampedX
-                    newFrame.origin.x = clampedX
-                }
-            }
-        } else {
-            if let savedX = preExpandOriginX,
-               let clampedX = clampedExpandOriginX,
-               abs(window.frame.origin.x - clampedX) < 2 {
-                newFrame.origin.x = savedX
-            }
-            preExpandOriginX = nil
-            clampedExpandOriginX = nil
-        }
-
-        guard abs(window.frame.width - newFrame.width) > 0.5
-            || abs(window.frame.height - newFrame.height) > 0.5
-            || abs(window.frame.origin.x - newFrame.origin.x) > 0.5 else {
+        guard let window = mainWindow else {
+            ui.isCanvasExpanded = true
+            ui.canvasShiftCompensation = .zero
+            ui.editingKey = key
             return
         }
 
-        if animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-            NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = 0.34
-                ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
-                window.animator().setFrame(newFrame, display: true)
-            }
-        } else {
-            window.setFrame(newFrame, display: true)
+        if ui.isCanvasExpanded {
+            ui.canvasShiftCompensation = .zero
+            ui.editingKey = key
+            return
         }
+
+        let oldOrigin = window.frame.origin
+        let oldAppKitCenterY = RemoteLayout.overviewHeight - RemoteLayout.remoteOverviewCenter.y
+        let newAppKitCenterY = RemoteLayout.focusHeight - RemoteLayout.remoteExpandedCenter.y
+        let desiredX = oldOrigin.x + RemoteLayout.remoteOverviewCenter.x - RemoteLayout.remoteExpandedCenter.x
+        let desiredY = oldOrigin.y + oldAppKitCenterY - newAppKitCenterY
+
+        var clampedX = desiredX
+        var clampedY = desiredY
+        if let screen = window.screen ?? NSScreen.main {
+            let visible = screen.visibleFrame
+            clampedX = max(visible.minX + 12, min(desiredX, visible.maxX - 12 - RemoteLayout.focusWidth))
+            clampedY = max(visible.minY + 12, min(desiredY, visible.maxY - 12 - RemoteLayout.focusHeight))
+        }
+
+        let compensation = CGSize(
+            width: desiredX - clampedX,
+            height: clampedY - desiredY
+        )
+        savedOverviewOrigin = oldOrigin
+
+        let focusFrame = NSRect(
+            x: clampedX,
+            y: clampedY,
+            width: RemoteLayout.focusWidth,
+            height: RemoteLayout.focusHeight
+        )
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        ui.isCanvasExpanded = true
+        ui.canvasShiftCompensation = compensation
+        window.setFrame(focusFrame, display: true)
+        window.contentView?.layoutSubtreeIfNeeded()
+        CATransaction.commit()
+
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.transitionGeneration == gen else { return }
+            self.ui.canvasShiftCompensation = .zero
+            self.ui.editingKey = key
+        }
+    }
+
+    /// 退出特写动画完成后，在单帧内无感收拢透明画布（遥控器屏幕位置保持零像素跳变）
+    private func shrinkCanvasToOverviewIfIdle(expectedGeneration gen: UInt64) {
+        guard transitionGeneration == gen,
+              ui.editingKey == nil,
+              ui.isCanvasExpanded,
+              let window = mainWindow else {
+            return
+        }
+
+        let curOrigin = window.frame.origin
+        let oldAppKitCenterY = RemoteLayout.focusHeight - RemoteLayout.remoteExpandedCenter.y
+        let newAppKitCenterY = RemoteLayout.overviewHeight - RemoteLayout.remoteOverviewCenter.y
+        var ovX = curOrigin.x + RemoteLayout.remoteExpandedCenter.x - RemoteLayout.remoteOverviewCenter.x
+        var ovY = curOrigin.y + oldAppKitCenterY - newAppKitCenterY
+
+        if let screen = window.screen ?? NSScreen.main {
+            let visible = screen.visibleFrame
+            ovX = max(visible.minX + 12, min(ovX, visible.maxX - 12 - RemoteLayout.overviewWidth))
+            ovY = max(visible.minY + 12, min(ovY, visible.maxY - 12 - RemoteLayout.overviewHeight))
+        }
+
+        let overviewFrame = NSRect(
+            x: ovX,
+            y: ovY,
+            width: RemoteLayout.overviewWidth,
+            height: RemoteLayout.overviewHeight
+        )
+        savedOverviewOrigin = nil
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        ui.isCanvasExpanded = false
+        ui.canvasShiftCompensation = .zero
+        window.setFrame(overviewFrame, display: true)
+        window.contentView?.layoutSubtreeIfNeeded()
+        CATransaction.commit()
+    }
+
+    private func resetWindowToOverviewImmediately() {
+        transitionGeneration &+= 1
+        savedOverviewOrigin = nil
+        ui.isCanvasExpanded = false
+        ui.canvasShiftCompensation = .zero
+        guard let window = mainWindow else { return }
+        let overviewSize = NSSize(width: RemoteLayout.overviewWidth, height: RemoteLayout.overviewHeight)
+        guard abs(window.frame.width - overviewSize.width) > 0.5
+            || abs(window.frame.height - overviewSize.height) > 0.5 else {
+            return
+        }
+        let curOrigin = window.frame.origin
+        let oldAppKitCenterY = window.frame.height - RemoteLayout.remoteExpandedCenter.y
+        let newAppKitCenterY = RemoteLayout.overviewHeight - RemoteLayout.remoteOverviewCenter.y
+        var ovX = curOrigin.x + RemoteLayout.remoteExpandedCenter.x - RemoteLayout.remoteOverviewCenter.x
+        var ovY = curOrigin.y + oldAppKitCenterY - newAppKitCenterY
+        if let screen = window.screen ?? NSScreen.main {
+            let visible = screen.visibleFrame
+            ovX = max(visible.minX + 12, min(ovX, visible.maxX - 12 - RemoteLayout.overviewWidth))
+            ovY = max(visible.minY + 12, min(ovY, visible.maxY - 12 - RemoteLayout.overviewHeight))
+        }
+        window.setFrame(NSRect(origin: NSPoint(x: ovX, y: ovY), size: overviewSize), display: false)
     }
 
     func windowWillClose(_ notification: Notification) {
@@ -400,8 +468,7 @@ final class AppController: NSObject, NSWindowDelegate {
             cancelShortcutRecording()
             ui.showResetAllConfirmation = false
             ui.showPermissionSheet = false
-            ui.editingKey = key
-            syncWindowSize(animated: true)
+            expandCanvasAndFocus(key)
         }
     }
 
@@ -412,18 +479,25 @@ final class AppController: NSObject, NSWindowDelegate {
     func closeEditor() {
         cancelShortcutRecording()
         ui.closeDropdown()
-        guard ui.editingKey != nil else { return }
+        guard ui.editingKey != nil || ui.isCanvasExpanded else { return }
+        transitionGeneration &+= 1
+        let gen = transitionGeneration
         ui.editingKey = nil
-        syncWindowSize(animated: true)
+        ui.canvasShiftCompensation = .zero
+
+        let delay: TimeInterval = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0.16 : 0.34
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            self?.shrinkCanvasToOverviewIfIdle(expectedGeneration: gen)
+        }
     }
 
     func openPermissionSheet() {
         cancelShortcutRecording()
         ui.closeDropdown()
         ui.showResetAllConfirmation = false
-        if ui.editingKey != nil {
+        if ui.editingKey != nil || ui.isCanvasExpanded {
             ui.editingKey = nil
-            syncWindowSize(animated: true)
+            resetWindowToOverviewImmediately()
         }
         ui.showPermissionSheet = true
     }
@@ -476,7 +550,7 @@ final class AppController: NSObject, NSWindowDelegate {
         stopPermissionPolling()
         cancelShortcutRecording()
         ui.resetTransient()
-        syncWindowSize(animated: false)
+        resetWindowToOverviewImmediately()
     }
 
     func updateAction(for key: RemoteKey, slot: BindingSlot, action: KeyAction) {
