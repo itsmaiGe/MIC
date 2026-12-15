@@ -3,11 +3,11 @@ import CoreGraphics
 import QuartzCore
 
 enum RemoteLayout {
-    // Borderless transparent floating canvas (zero visible frame, generous shadow & 3D close-up room)
+    // Borderless transparent floating canvas (zero visible frame, generous shadow & vertical spotlight travel)
     static let overviewWidth: CGFloat = 264
     static let overviewHeight: CGFloat = 478
     static let focusWidth: CGFloat = 500
-    static let focusHeight: CGFloat = 620
+    static let focusHeight: CGFloat = 740
 
     static let remoteWidth: CGFloat = 140
     static let remoteHeight: CGFloat = 368
@@ -19,10 +19,12 @@ enum RemoteLayout {
     static let dockHeight: CGFloat = 32
     static let dockOffsetBelowRemoteCenter: CGFloat = 216
 
-    // Whole-remote close-up 3D spotlight (1.46x = 204x537, >2.1x area, 100% intact, ZERO fade mask)
-    static let focusZoomScale: CGFloat = 1.46
+    // Whole-remote close-up 3D spotlight (1.44x = 202x530, >2.0x area, 100% intact, ZERO fade mask)
+    // Right-side mapping menu stays fixed at focusSpotlightY; remote glides up/down to bring the clicked key to the menu!
+    static let focusZoomScale: CGFloat = 1.44
     static let focusEditorWidth: CGFloat = 168
     static let focusEditorTrailingMargin: CGFloat = 34
+    static let focusSpotlightY: CGFloat = focusHeight / 2
 
     // Concentric Liquid Glass radii
     static let cardCornerRadius: CGFloat = 18
@@ -33,9 +35,9 @@ enum RemoteLayout {
         y: remoteTopY + remoteHeight / 2
     )
 
-    static let remoteExpandedCenter = CGPoint(
+    static let remoteExpandedNeutralCenter = CGPoint(
         x: 152,
-        y: focusHeight / 2
+        y: focusSpotlightY
     )
 
     static var focusEditorCenterX: CGFloat {
@@ -48,15 +50,23 @@ enum RemoteLayout {
             : CGSize(width: overviewWidth, height: overviewHeight)
     }
 
-    static func remoteCenter(isCanvasExpanded: Bool) -> CGPoint {
-        isCanvasExpanded ? remoteExpandedCenter : remoteOverviewCenter
-    }
-
-    /// 编辑卡片垂直跟随当前点击按键的放大位置（并限制在安全范围内，确保下拉菜单永不裁切）
-    static func focusEditorCenterY(for key: RemoteKey) -> CGFloat {
-        let localY = remoteButtonCenter(for: key).y
-        let zoomedY = remoteExpandedCenter.y + (localY - remoteHeight / 2) * focusZoomScale
-        return min(max(zoomedY, 180), focusHeight - 180)
+    /// 菜单固定在垂直中轴 focusSpotlightY；遥控器随点击按键上下平移动画，把所选按键送到菜单旁，同时保证整机与阴影绝不裁切
+    static func remoteCenter(for editingKey: RemoteKey?, isCanvasExpanded: Bool) -> CGPoint {
+        guard isCanvasExpanded else {
+            return remoteOverviewCenter
+        }
+        guard let key = editingKey else {
+            return remoteExpandedNeutralCenter
+        }
+        let buttonY = remoteButtonCenter(for: key).y
+        let idealY = focusSpotlightY - (buttonY - remoteHeight / 2) * focusZoomScale
+        let halfZoomedHeight = (remoteHeight * focusZoomScale) / 2
+        let safeMargin: CGFloat = 26
+        let clampedY = min(
+            max(idealY, halfZoomedHeight + safeMargin),
+            focusHeight - halfZoomedHeight - safeMargin
+        )
+        return CGPoint(x: remoteExpandedNeutralCenter.x, y: clampedY)
     }
 
     // Remote local coordinates (origin = top-left of 140x368 body)
@@ -132,7 +142,7 @@ enum RemoteLayout {
         reduceMotion: Bool
     ) -> CGPoint? {
         let isFocused = (editingKey != nil)
-        let center = remoteCenter(isCanvasExpanded: isCanvasExpanded)
+        let center = remoteCenter(for: editingKey, isCanvasExpanded: isCanvasExpanded)
         let scale: CGFloat = isFocused ? focusZoomScale : 1.0
 
         var unprojected = stagePoint

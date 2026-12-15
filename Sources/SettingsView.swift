@@ -91,7 +91,8 @@ struct SettingsView: View {
             ? .easeOut(duration: 0.12)
             : .easeInOut(duration: 0.16)
         let stageSize = RemoteLayout.stageSize(isCanvasExpanded: ui.isCanvasExpanded)
-        let targetCenter = RemoteLayout.remoteCenter(isCanvasExpanded: ui.isCanvasExpanded)
+        let neutralCenter = RemoteLayout.remoteCenter(for: nil, isCanvasExpanded: ui.isCanvasExpanded)
+        let targetCenter = RemoteLayout.remoteCenter(for: ui.editingKey, isCanvasExpanded: ui.isCanvasExpanded)
         let tilt = reduceMotion ? (pitch: 0.0, yaw: 0.0, roll: 0.0) : RemoteLayout.focusTilt(for: ui.editingKey)
         let focusAnchor = UnitPoint(
             x: targetCenter.x / stageSize.width,
@@ -116,7 +117,7 @@ struct SettingsView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            // Full-width borderless transparent stage: whole remote 1.46x close-up + 3D tilt, ZERO fade mask!
+            // Full-width borderless transparent stage: whole remote 1.44x close-up + vertical glide + 3D tilt, ZERO fade mask!
             RemoteVisualView(
                 pressedKeys: model.pressedKeys,
                 editingKey: ui.editingKey,
@@ -153,30 +154,29 @@ struct SettingsView: View {
             )
             .frame(width: stageSize.width, height: stageSize.height)
 
-            // Unified Bottom Liquid Glass Floating Dock (pixel-locked below remote center during collapse)
+            // Unified Bottom Liquid Glass Floating Dock (pixel-locked below neutral remote center during collapse)
             if !isFocused && !hasModalOverlay {
                 bottomFloatingDock(model: model, ui: ui)
                     .position(
-                        x: targetCenter.x,
-                        y: targetCenter.y + RemoteLayout.dockOffsetBelowRemoteCenter
+                        x: neutralCenter.x,
+                        y: neutralCenter.y + RemoteLayout.dockOffsetBelowRemoteCenter
                     )
                     .offset(ui.canvasShiftCompensation)
                     .transition(.opacity.combined(with: .offset(y: 6)))
                     .animation(fastAnim, value: ui.hoveredKey)
             }
 
-            // Right-Side Liquid Glass Key Editor Card (Focus mode, vertically tracks the clicked key)
+            // Right-Side Liquid Glass Key Editor Card (FIXED at vertical center; remote glides to align clicked key)
             if let editingKey = ui.editingKey {
                 KeyFocusEditorCard(key: editingKey, controller: controller)
                     .position(
                         x: RemoteLayout.focusEditorCenterX,
-                        y: RemoteLayout.focusEditorCenterY(for: editingKey)
+                        y: RemoteLayout.focusSpotlightY
                     )
                     .transition(.asymmetric(
                         insertion: .opacity.combined(with: .offset(x: 12)),
                         removal: .opacity
                     ))
-                    .animation(focusAnim, value: editingKey)
             }
 
             // Pure Untinted Liquid Glass Dock More Menu (Remote behind softens into bokeh, zero glass-on-glass)
@@ -186,13 +186,13 @@ struct SettingsView: View {
                 }
                 .frame(width: stageSize.width, height: stageSize.height)
 
-                let menuBottomY = targetCenter.y + RemoteLayout.dockOffsetBelowRemoteCenter - 24
+                let menuBottomY = neutralCenter.y + RemoteLayout.dockOffsetBelowRemoteCenter - 24
                 VStack(spacing: 0) {
                     Spacer(minLength: 0)
                     dockMoreFloatingMenu(model: model, ui: ui)
                 }
                 .frame(width: 180, height: menuBottomY)
-                .position(x: targetCenter.x, y: menuBottomY / 2)
+                .position(x: neutralCenter.x, y: menuBottomY / 2)
                 .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .bottom)))
             }
 
@@ -209,11 +209,11 @@ struct SettingsView: View {
 
                 if ui.showResetAllConfirmation {
                     resetConfirmationCard(ui: ui)
-                        .position(targetCenter)
+                        .position(neutralCenter)
                         .transition(.opacity.combined(with: .scale(scale: 0.96)))
                 } else if ui.showPermissionSheet && model.shouldShowPermissionBanner {
                     permissionChecklistCard(model: model)
-                        .position(targetCenter)
+                        .position(neutralCenter)
                         .transition(.opacity.combined(with: .scale(scale: 0.96)))
                 }
             }

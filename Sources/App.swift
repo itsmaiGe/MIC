@@ -330,8 +330,8 @@ final class AppController: NSObject, NSWindowDelegate {
 
         let oldOrigin = window.frame.origin
         let oldAppKitCenterY = RemoteLayout.overviewHeight - RemoteLayout.remoteOverviewCenter.y
-        let newAppKitCenterY = RemoteLayout.focusHeight - RemoteLayout.remoteExpandedCenter.y
-        let desiredX = oldOrigin.x + RemoteLayout.remoteOverviewCenter.x - RemoteLayout.remoteExpandedCenter.x
+        let newAppKitCenterY = RemoteLayout.focusHeight - RemoteLayout.remoteExpandedNeutralCenter.y
+        let desiredX = oldOrigin.x + RemoteLayout.remoteOverviewCenter.x - RemoteLayout.remoteExpandedNeutralCenter.x
         let desiredY = oldOrigin.y + oldAppKitCenterY - newAppKitCenterY
 
         var clampedX = desiredX
@@ -380,9 +380,9 @@ final class AppController: NSObject, NSWindowDelegate {
         }
 
         let curOrigin = window.frame.origin
-        let oldAppKitCenterY = RemoteLayout.focusHeight - RemoteLayout.remoteExpandedCenter.y
+        let oldAppKitCenterY = RemoteLayout.focusHeight - RemoteLayout.remoteExpandedNeutralCenter.y
         let newAppKitCenterY = RemoteLayout.overviewHeight - RemoteLayout.remoteOverviewCenter.y
-        var ovX = curOrigin.x + RemoteLayout.remoteExpandedCenter.x - RemoteLayout.remoteOverviewCenter.x
+        var ovX = curOrigin.x + RemoteLayout.remoteExpandedNeutralCenter.x - RemoteLayout.remoteOverviewCenter.x
         var ovY = curOrigin.y + oldAppKitCenterY - newAppKitCenterY
 
         if let screen = window.screen ?? NSScreen.main {
@@ -420,9 +420,9 @@ final class AppController: NSObject, NSWindowDelegate {
             return
         }
         let curOrigin = window.frame.origin
-        let oldAppKitCenterY = window.frame.height - RemoteLayout.remoteExpandedCenter.y
+        let oldAppKitCenterY = window.frame.height - RemoteLayout.remoteExpandedNeutralCenter.y
         let newAppKitCenterY = RemoteLayout.overviewHeight - RemoteLayout.remoteOverviewCenter.y
-        var ovX = curOrigin.x + RemoteLayout.remoteExpandedCenter.x - RemoteLayout.remoteOverviewCenter.x
+        var ovX = curOrigin.x + RemoteLayout.remoteExpandedNeutralCenter.x - RemoteLayout.remoteOverviewCenter.x
         var ovY = curOrigin.y + oldAppKitCenterY - newAppKitCenterY
         if let screen = window.screen ?? NSScreen.main {
             let visible = screen.visibleFrame

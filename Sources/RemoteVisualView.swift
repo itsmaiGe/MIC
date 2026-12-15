@@ -28,12 +28,18 @@ struct PerspectiveTiltEffect: GeometryEffect {
     var roll: Double
     var anchor: UnitPoint
 
-    var animatableData: AnimatablePair<Double, AnimatablePair<Double, Double>> {
-        get { AnimatablePair(yaw, AnimatablePair(pitch, roll)) }
+    var animatableData: AnimatablePair<AnimatablePair<Double, Double>, AnimatablePair<Double, CGFloat>> {
+        get {
+            AnimatablePair(
+                AnimatablePair(yaw, pitch),
+                AnimatablePair(roll, anchor.y)
+            )
+        }
         set {
-            yaw = newValue.first
-            pitch = newValue.second.first
-            roll = newValue.second.second
+            yaw = newValue.first.first
+            pitch = newValue.first.second
+            roll = newValue.second.first
+            anchor = UnitPoint(x: anchor.x, y: newValue.second.second)
         }
     }
 
