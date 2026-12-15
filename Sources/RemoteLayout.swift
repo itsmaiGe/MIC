@@ -98,23 +98,24 @@ enum RemoteLayout {
         }
     }
 
-    /// 整机放大特写 3D 侧倾视角（单位：度）：随点击按键自然朝向该键微倾
+    /// 整机放大特写 3D 侧倾视角（单位：度）：
+    /// 全程保持自然手持仰角（pitch 恒为正，杜绝下半区倒扣压顶感），左右列随按键自然侧转，中轴三键（上/确定/下）保持一致视角不突变
     static func focusTilt(for key: RemoteKey?) -> (pitch: Double, yaw: Double, roll: Double) {
         guard let key else { return (0, 0, 0) }
         switch key {
-        case .power:      return (10, 18, -2.2)
-        case .voice:      return (10, -18, 2.2)
-        case .up:         return (12, 9, -1.2)
-        case .down:       return (-11, -9, 1.2)
-        case .left:       return (4, 19, -1.6)
-        case .right:      return (4, -19, 1.6)
-        case .ok:         return (7, 13, -1.2)
-        case .back:       return (-5, 18, -1.8)
-        case .home:       return (-7, 18, -1.8)
-        case .menu:       return (-9, 18, -2.0)
-        case .volumeUp:   return (-5, -19, 2.0)
-        case .volumeDown: return (-7, -19, 2.0)
-        case .tv:         return (-9, -18, 2.0)
+        case .power:      return (6, 17, -1.6)
+        case .voice:      return (6, -17, 1.6)
+        case .up:         return (7, 10, -1.0)
+        case .left:       return (8, 18, -1.6)
+        case .ok:         return (8, 10, -1.0)
+        case .right:      return (8, -18, 1.6)
+        case .down:       return (9, 10, -1.0)
+        case .back:       return (10, 17, -1.6)
+        case .volumeUp:   return (10, -17, 1.6)
+        case .home:       return (11, 17, -1.6)
+        case .volumeDown: return (11, -17, 1.6)
+        case .menu:       return (12, 17, -1.6)
+        case .tv:         return (12, -17, 1.6)
         }
     }
 
