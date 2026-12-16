@@ -7,3 +7,6 @@ dist/
 *.dSYM/
 *.swp
 *~
+DESIGN.md
+Probe/
+Scripts/
