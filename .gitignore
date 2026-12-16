@@ -3,6 +3,7 @@
 build/
 dist/
 *.app/
+*.driver/
 *.dSYM/
 *.swp
 *~
