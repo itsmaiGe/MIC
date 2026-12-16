@@ -388,7 +388,35 @@ struct AppConfig: Codable, Equatable {
 
     var version: Int = AppConfig.currentVersion
     var timing: TimingConfig = TimingConfig()
+    var voiceMicEnabled: Bool = true
     var bindings: [String: KeyBinding]
+
+    enum CodingKeys: String, CodingKey {
+        case version
+        case timing
+        case voiceMicEnabled
+        case bindings
+    }
+
+    init(
+        version: Int = AppConfig.currentVersion,
+        timing: TimingConfig = TimingConfig(),
+        voiceMicEnabled: Bool = true,
+        bindings: [String: KeyBinding]
+    ) {
+        self.version = version
+        self.timing = timing
+        self.voiceMicEnabled = voiceMicEnabled
+        self.bindings = bindings
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        version = try c.decodeIfPresent(Int.self, forKey: .version) ?? AppConfig.currentVersion
+        timing = try c.decodeIfPresent(TimingConfig.self, forKey: .timing) ?? TimingConfig()
+        voiceMicEnabled = try c.decodeIfPresent(Bool.self, forKey: .voiceMicEnabled) ?? true
+        bindings = try c.decodeIfPresent([String: KeyBinding].self, forKey: .bindings) ?? [:]
+    }
 
     func binding(for key: RemoteKey) -> KeyBinding {
         bindings[key.rawValue] ?? AppConfig.defaultBinding(for: key)
@@ -559,6 +587,17 @@ final class AppModel {
     var mappingState: MappingState = .disconnected
     var launchAtLoginStatus: LaunchAtLoginStatus = .disabled
     var recorderTarget: RecorderTarget?
+
+    // Remote BLE voice microphone & virtual audio driver state
+    var isVoiceBridgeReady: Bool = false
+    var isVoiceStreaming: Bool = false
+    var voiceInputLevel: Float = 0
+    var virtualMicDeviceName: String? = nil
+    var isVirtualMicSystemDefault: Bool = false
+
+    var hasVirtualMicDriver: Bool {
+        virtualMicDeviceName != nil
+    }
 
     // Separate error slots so permission hints never hide mapping/HID/config errors
     var hidError: String?

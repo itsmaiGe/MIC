@@ -228,6 +228,7 @@ struct RemoteVisualView: View {
     let editingKey: RemoteKey?
     let hoveredKey: RemoteKey?
     let isDimmed: Bool
+    let isVoiceStreaming: Bool
 
     private var dpadTilt: (x: CGFloat, y: CGFloat, angle: Double) {
         guard !reduceMotion else { return (0, 0, 0) }
@@ -417,6 +418,7 @@ struct RemoteVisualView: View {
         let pressed = pressedKeys.contains(key)
         let selected = (editingKey == key)
         let hovered = (hoveredKey == key)
+        let micActive = (key == .voice && isVoiceStreaming)
         let size = RemoteLayout.roundButtonDiameter
 
         return ZStack {
@@ -453,25 +455,25 @@ struct RemoteVisualView: View {
                 )
                 .overlay(
                     Circle()
-                        .fill(Color.white.opacity(pressed ? 0.22 : (selected ? 0.14 : 0)))
+                        .fill(micActive ? Color.green.opacity(0.24) : Color.white.opacity(pressed ? 0.22 : (selected ? 0.14 : 0)))
                 )
                 .overlay(
                     Circle()
                         .strokeBorder(
-                            Color.white.opacity(pressed ? 0.95 : (selected ? 0.85 : 0)),
-                            lineWidth: pressed || selected ? 1.4 : 0
+                            micActive ? Color.green.opacity(0.92) : Color.white.opacity(pressed ? 0.95 : (selected ? 0.85 : 0)),
+                            lineWidth: (micActive || pressed || selected) ? 1.4 : 0
                         )
                 )
 
-            roundButtonGlyph(for: key, emphasized: pressed || selected || hovered)
+            roundButtonGlyph(for: key, emphasized: micActive || pressed || selected || hovered, micActive: micActive)
         }
         .scaleEffect(pressed && !reduceMotion ? 0.94 : 1.0)
         .position(center)
     }
 
     @ViewBuilder
-    private func roundButtonGlyph(for key: RemoteKey, emphasized: Bool) -> some View {
-        let fg = Color.white.opacity(emphasized ? 0.98 : 0.72)
+    private func roundButtonGlyph(for key: RemoteKey, emphasized: Bool, micActive: Bool) -> some View {
+        let fg = micActive ? Color.green : Color.white.opacity(emphasized ? 0.98 : 0.72)
         if key == .tv {
             Text("TV")
                 .font(.system(size: 18, weight: .semibold, design: .rounded))

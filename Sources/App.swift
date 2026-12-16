@@ -27,7 +27,8 @@ final class AppController: NSObject, NSWindowDelegate {
     private let keyMapper = KeyMapper()
     private let gesture = GestureEngine()
     private let injector = EventInjector()
-    private let battery = BatteryMonitor()
+    private let bleBridge = RemoteBLEBridge()
+    private let voiceAudio = VoiceAudioBridge()
     private let recorder = ShortcutRecorderController()
 
     private var statusItem: NSStatusItem?
@@ -52,6 +53,10 @@ final class AppController: NSObject, NSWindowDelegate {
         configStore.onExternalReload = { [weak self] newConfig in
             guard let self else { return }
             self.model.config = newConfig
+            self.bleBridge.setVoiceEnabled(newConfig.voiceMicEnabled)
+            if !newConfig.voiceMicEnabled {
+                self.voiceAudio.stopImmediately()
+            }
             self.gesture.cancelAll()
             self.injector.invalidatePending()
             self.syncKeyMappingIfNeeded()
@@ -65,12 +70,43 @@ final class AppController: NSObject, NSWindowDelegate {
             self?.injector.perform(action)
         }
 
-        battery.onBatteryUpdate = { [weak self] level in
+        bleBridge.onBatteryUpdate = { [weak self] level in
             self?.model.batteryLevel = level
         }
-        battery.onAuthorizationUpdate = { [weak self] auth in
+        bleBridge.onAuthorizationUpdate = { [weak self] auth in
             self?.model.bluetoothAuth = auth
         }
+        bleBridge.onVoiceReadyChange = { [weak self] ready in
+            self?.model.isVoiceBridgeReady = ready
+        }
+        bleBridge.onVoiceLevelUpdate = { [weak self] level in
+            self?.model.voiceInputLevel = level
+        }
+        bleBridge.onVoiceStreamStart = { [weak self] sampleRate in
+            guard let self else { return }
+            self.voiceAudio.streamStarted(sampleRate: sampleRate)
+            DispatchQueue.main.async {
+                self.model.isVoiceStreaming = true
+            }
+        }
+        bleBridge.onVoicePCM = { [weak self] floats in
+            self?.voiceAudio.write(floats)
+        }
+        bleBridge.onVoiceStreamStop = { [weak self] in
+            guard let self else { return }
+            self.voiceAudio.streamStopped()
+            DispatchQueue.main.async {
+                self.model.isVoiceStreaming = false
+                self.model.voiceInputLevel = 0
+            }
+        }
+
+        voiceAudio.onDeviceStateChange = { [weak self] device, isDefault in
+            guard let self else { return }
+            self.model.virtualMicDeviceName = device?.name
+            self.model.isVirtualMicSystemDefault = isDefault
+        }
+        voiceAudio.refreshDeviceState()
 
         hidRemote.onOpenStateChange = { [weak self] isOpen, err in
             guard let self else { return }
@@ -102,7 +138,8 @@ final class AppController: NSObject, NSWindowDelegate {
         gesture.cancelAll()
         injector.invalidatePending()
         configStore.stopWatching()
-        battery.stop(clearValue: false)
+        bleBridge.stop(clearValue: false)
+        voiceAudio.stopImmediately()
         hidRemote.stop()
         keyMapper.clearSync(timeoutSeconds: 2.0)
 
@@ -450,11 +487,14 @@ final class AppController: NSObject, NSWindowDelegate {
 
         if model.isPaused {
             model.mappingState = .paused
-            battery.stop(clearValue: false)
+            model.isVoiceStreaming = false
+            model.voiceInputLevel = 0
+            bleBridge.stop(clearValue: false)
+            voiceAudio.stopImmediately()
             activeMappingGeneration = keyMapper.clearAsync()
         } else {
             if model.isConnected {
-                battery.start(deviceUUID: model.deviceUUID)
+                bleBridge.start(deviceUUID: model.deviceUUID, voiceEnabled: model.config.voiceMicEnabled)
             }
             syncKeyMappingIfNeeded()
         }
@@ -576,6 +616,20 @@ final class AppController: NSObject, NSWindowDelegate {
         NSWorkspace.shared.activateFileViewerSelecting([configStore.fileURL])
     }
 
+    func toggleVoiceMicEnabled() {
+        var config = model.config
+        config.voiceMicEnabled.toggle()
+        applyUpdatedConfig(config)
+    }
+
+    func selectVirtualMicAsSystemDefault() {
+        if !voiceAudio.selectVirtualMicAsSystemDefaultInput() {
+            model.statusNote = "未检测到虚拟麦克风驱动，请先安装 MICAudio.driver"
+        } else {
+            model.statusNote = nil
+        }
+    }
+
     func startShortcutRecording(for key: RemoteKey, slot: BindingSlot) {
         gesture.cancelAll()
         injector.invalidatePending()
@@ -618,7 +672,8 @@ final class AppController: NSObject, NSWindowDelegate {
     func onMenuOrWindowOpened() {
         refreshPermissionsAndSync()
         refreshLaunchAtLoginState()
-        battery.refreshIfStale()
+        voiceAudio.refreshDeviceState()
+        bleBridge.refreshIfStale()
         updatePermissionPollingState()
         if model.shouldShowPermissionBanner
             && !ui.hasDismissedPermissionPromptThisSession
@@ -638,7 +693,7 @@ final class AppController: NSObject, NSWindowDelegate {
         let prevHIDReady = model.hidReady
 
         refreshPermissions()
-        battery.refreshAuthorization()
+        bleBridge.refreshAuthorization()
 
         // 若此前 HID 打开失败，或输入监控刚恢复，重新打开 HID 监听
         if model.hasInputMonitoring && (!hidRemote.isOpen || prevListen != .granted) {
@@ -704,6 +759,12 @@ final class AppController: NSObject, NSWindowDelegate {
         let normalized = config.normalized()
         model.config = normalized
         model.configError = configStore.save(normalized, forceOverwrite: forceOverwrite)
+        bleBridge.setVoiceEnabled(normalized.voiceMicEnabled)
+        if !normalized.voiceMicEnabled {
+            voiceAudio.stopImmediately()
+            model.isVoiceStreaming = false
+            model.voiceInputLevel = 0
+        }
         gesture.cancelAll()
         injector.invalidatePending()
         syncKeyMappingIfNeeded()
@@ -715,14 +776,18 @@ final class AppController: NSObject, NSWindowDelegate {
         if !connected {
             model.pressedKeys.removeAll()
             model.mappingState = .disconnected
+            model.isVoiceBridgeReady = false
+            model.isVoiceStreaming = false
+            model.voiceInputLevel = 0
             gesture.cancelAll()
             injector.invalidatePending()
-            battery.stop(clearValue: true)
+            bleBridge.stop(clearValue: true)
+            voiceAudio.stopImmediately()
             return
         }
 
         if !model.isPaused {
-            battery.start(deviceUUID: uuid)
+            bleBridge.start(deviceUUID: uuid, voiceEnabled: model.config.voiceMicEnabled)
         }
         syncKeyMappingIfNeeded()
     }

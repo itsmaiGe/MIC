@@ -122,7 +122,8 @@ struct SettingsView: View {
                 pressedKeys: model.pressedKeys,
                 editingKey: ui.editingKey,
                 hoveredKey: (hasModalOverlay || hasDropdown) ? nil : ui.hoveredKey,
-                isDimmed: model.isDimmed
+                isDimmed: model.isDimmed,
+                isVoiceStreaming: model.isVoiceStreaming
             )
             .scaleEffect(isFocused ? RemoteLayout.focusZoomScale : 1.0)
             .position(targetCenter)
@@ -191,7 +192,7 @@ struct SettingsView: View {
                     Spacer(minLength: 0)
                     dockMoreFloatingMenu(model: model, ui: ui)
                 }
-                .frame(width: 180, height: menuBottomY)
+                .frame(width: 192, height: menuBottomY)
                 .position(x: neutralCenter.x, y: menuBottomY / 2)
                 .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .bottom)))
             }
@@ -360,8 +361,29 @@ struct SettingsView: View {
         let launchTitle: String = (model.launchAtLoginStatus == .requiresApproval)
             ? "开机自启（需批准）"
             : "开机自启"
+        let micTitle: String = model.hasVirtualMicDriver
+            ? "遥控器麦克风"
+            : "遥控器麦克风（未装驱动）"
 
-        return FloatingMenuCard(width: 162) {
+        return FloatingMenuCard(width: 176) {
+            FloatingMenuRow(title: micTitle, isSelected: model.config.voiceMicEnabled && model.hasVirtualMicDriver) {
+                controller.toggleVoiceMicEnabled()
+                ui.closeDropdown()
+            }
+            .id("dock-mic")
+
+            if model.hasVirtualMicDriver {
+                FloatingMenuRow(title: "设为系统麦克风", isSelected: model.isVirtualMicSystemDefault) {
+                    controller.selectVirtualMicAsSystemDefault()
+                    ui.closeDropdown()
+                }
+                .id("dock-default-mic")
+            }
+
+            Divider()
+                .opacity(0.15)
+                .padding(.vertical, 2)
+
             FloatingMenuRow(title: launchTitle, isSelected: model.launchAtLogin) {
                 controller.setLaunchAtLogin(!model.launchAtLogin)
                 ui.closeDropdown()

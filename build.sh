@@ -17,6 +17,10 @@ if [[ -f "$SCRIPT_DIR/Resources/AppIcon.icns" ]]; then
     cp "$SCRIPT_DIR/Resources/AppIcon.icns" "$STAGE_APP/Contents/Resources/AppIcon.icns"
 fi
 
+if [[ -x "$SCRIPT_DIR/Driver/build-driver.sh" ]]; then
+    "$SCRIPT_DIR/Driver/build-driver.sh" "$STAGE_APP/Contents/Resources/MICAudio.driver" >/dev/null
+fi
+
 cat <<'PLIST' > "$STAGE_APP/Contents/Info.plist"
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -39,15 +43,15 @@ cat <<'PLIST' > "$STAGE_APP/Contents/Info.plist"
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.3.2</string>
+    <string>0.4.0</string>
     <key>CFBundleVersion</key>
-    <string>5</string>
+    <string>6</string>
     <key>LSMinimumSystemVersion</key>
     <string>27.0</string>
     <key>LSUIElement</key>
     <true/>
     <key>NSBluetoothAlwaysUsageDescription</key>
-    <string>MIC 仅以只读方式读取小米蓝牙遥控器的标准电量服务（180F/2A19）。</string>
+    <string>MIC 通过蓝牙读取小米遥控器电量并接收遥控器麦克风语音流（ATVV）。</string>
 </dict>
 </plist>
 PLIST
@@ -58,7 +62,8 @@ SWIFT_FILES=(
     "$SCRIPT_DIR/Sources/KeyMapper.swift"
     "$SCRIPT_DIR/Sources/Gesture.swift"
     "$SCRIPT_DIR/Sources/Injector.swift"
-    "$SCRIPT_DIR/Sources/Battery.swift"
+    "$SCRIPT_DIR/Sources/RemoteBLEBridge.swift"
+    "$SCRIPT_DIR/Sources/VoiceAudioBridge.swift"
     "$SCRIPT_DIR/Sources/ShortcutRecorder.swift"
     "$SCRIPT_DIR/Sources/RemoteLayout.swift"
     "$SCRIPT_DIR/Sources/RemoteVisualView.swift"
@@ -72,6 +77,8 @@ swiftc -swift-version 5 -O -parse-as-library \
     -framework SwiftUI \
     -framework AppKit \
     -framework ApplicationServices \
+    -framework AudioToolbox \
+    -framework CoreAudio \
     -framework CoreBluetooth \
     -framework IOKit \
     -framework QuartzCore \
