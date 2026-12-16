@@ -1,7 +1,7 @@
 <br />
 
 <div align="center">
-  <img src="Resources/AppIcon.png" width="88" height="88" alt="MIC" />
+  <img src="Resources/AppIcon.png" width="64" height="64" alt="MIC" />
   <h1>MIC</h1>
   <p>小米蓝牙遥控器 2 Pro 的 macOS 按键映射与无线麦克风工具。</p>
   <p><sub>macOS 27 &nbsp;·&nbsp; Apple Silicon &nbsp;·&nbsp; RC003（0x2717:0x32B8）</sub></p>
@@ -13,7 +13,7 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="Resources/preview-dark.png" />
     <source media="(prefers-color-scheme: light)" srcset="Resources/preview-light.png" />
-    <img src="Resources/preview-light.png" width="840" alt="MIC" />
+    <img src="Resources/preview-light.png" width="460" alt="MIC" />
   </picture>
 </div>
 
